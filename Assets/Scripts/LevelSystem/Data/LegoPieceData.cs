@@ -50,6 +50,9 @@ namespace LegoPuzzle.Data
         [Tooltip("Рухомий бар'єр: колір як у стін, не виводиться і не потрібен для перемоги. Може бути замороженим і з обмеженням напрямку руху.")]
         public bool isMovableBarrier = false;
 
+        [Tooltip("Невідомий (mystery) блок: виглядає чорним з «?», але colorType лишається прихованим тегом для воріт. Знищується молотком.")]
+        public bool isMysteryBlock = false;
+
         public bool IsFrozen => freezeCount > 0;
 
         /// <summary>

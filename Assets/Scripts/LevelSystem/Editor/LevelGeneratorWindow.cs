@@ -48,6 +48,8 @@ namespace LegoPuzzle.Editor
         private bool batchAllowFrozenPieces = true;
         private bool batchAllowFrozenGates = true;
         private bool batchAllowMovableBarriers = false;
+        private bool batchAllowMysteryBlocks = true;
+        private bool seedPinnedByUser = false;
         private bool batchAllowUniversalGates = false;
         private bool batchRandomizeArchetypes = true;
         private bool batchOverridePieceCount = false;
@@ -489,6 +491,31 @@ namespace LegoPuzzle.Editor
                 }
 
                 EditorGUILayout.Space(4);
+                EditorGUILayout.LabelField("Невідомі блоки (Mystery Blocks):", EditorStyles.boldLabel);
+                EditorGUILayout.BeginHorizontal();
+                EditorGUI.BeginChangeCheck();
+                currentSettings.allowMysteryBlocks = EditorGUILayout.ToggleLeft("Дозволити ❓", currentSettings.allowMysteryBlocks, GUILayout.Width(120));
+                if (currentSettings.allowMysteryBlocks)
+                {
+                    if (currentSettings.mysteryBlockCount < 1)
+                        currentSettings.mysteryBlockCount = 1;
+                    EditorGUILayout.LabelField("Блоків:", GUILayout.Width(50));
+                    currentSettings.mysteryBlockCount = EditorGUILayout.IntSlider(currentSettings.mysteryBlockCount, 1, 4, GUILayout.Width(110));
+                }
+                if (EditorGUI.EndChangeCheck())
+                {
+                    currentSettings.difficultyTier = LegoLevelGenerator.DifficultyTier.Custom;
+                }
+                EditorGUILayout.EndHorizontal();
+                if (currentSettings.allowMysteryBlocks)
+                {
+                    EditorGUILayout.HelpBox(
+                        "❓ Невідомі блоки: чорні з «?». Колір прихований, але тег лишається для воріт. " +
+                        "Знищуються молотком. На кривій складності вмикаються з 60 рівня.",
+                        MessageType.Info);
+                }
+
+                EditorGUILayout.Space(4);
                 EditorGUILayout.LabelField("Ворота виходу:", EditorStyles.boldLabel);
                 currentSettings.allowUniversalGates = EditorGUILayout.ToggleLeft("Дозволити універсальні ворота (★) [УВАГА: полегшує гру]", currentSettings.allowUniversalGates);
 
@@ -529,9 +556,19 @@ namespace LegoPuzzle.Editor
                     currentSettings.difficultyTier = LegoLevelGenerator.DifficultyTier.Custom;
 
                 EditorGUILayout.HelpBox(
-                    "Слайдер = ціль BFS-ходів. Генератор крутиться без ліміту спроб, доки не набере ≥90% (або Cancel). Збереження доступне завжди.",
+                    "Власна складність збирає дошку з цих налаштувань: сітка, архетип, форми, слайдери, лід, ворота, подвійні блоки, бар'єри, mystery. " +
+                    "Поріг = 60% від слайдера ходів (мінімум 12). Блоки не стоять біля воріт свого кольору. Невідомі ❓ ховають колір і напрямок слайда. Генерація зупиняється за хвилину.",
                     MessageType.Info);
-                currentSettings.randomSeed = EditorGUILayout.IntField("Seed (0=rnd)", currentSettings.randomSeed);
+                EditorGUI.BeginChangeCheck();
+                currentSettings.randomSeed = EditorGUILayout.IntField("Seed (вручну; 0 = щоразу новий)", currentSettings.randomSeed);
+                if (EditorGUI.EndChangeCheck())
+                    seedPinnedByUser = true;
+                if (!seedPinnedByUser && currentSettings.randomSeed != 0)
+                {
+                    EditorGUILayout.HelpBox(
+                        "Seed підставився автоматично з пресету, тому раніше кожна генерація давала той самий рівень. Тепер він ігнорується, доки ти не введеш свій.",
+                        MessageType.None);
+                }
 
                 if (currentSettings.useShape1x1
                     || (currentSettings.allowFreeMove && (currentSettings.allowHorizontalOnly || currentSettings.allowVerticalOnly))
@@ -567,15 +604,39 @@ namespace LegoPuzzle.Editor
             {
                 int gotMoves = currentResult.solverResult.optimalMoves;
                 int wantMoves = Mathf.Max(2, currentSettings.targetMinMoves);
+                bool customTier = currentSettings.difficultyTier == LegoLevelGenerator.DifficultyTier.Custom;
                 bool meetsTarget = currentResult.success && gotMoves >= Mathf.Max(2, (int)(wantMoves * 0.9f));
 
-                if (!meetsTarget)
+                if (currentResult.usedFallback)
                 {
                     EditorGUILayout.HelpBox(
-                        $"⚠ Ціль ходів ще не виконана: {gotMoves} / {wantMoves}. Збереження доступне. " +
-                        "Для рівня «як у налаштуваннях» дочекайся генерації без Cancel.",
+                        "⚠ Основний пошук не знайшов дошку під твої налаштування, тому взято запасний, простіший рівень. " +
+                        "Деталі причин — у Console (рядок «основний пошук — спроб …»). Натисни генерацію ще раз.",
                         MessageType.Warning);
                 }
+                else if (!currentResult.success)
+                {
+                    EditorGUILayout.HelpBox(
+                        string.IsNullOrEmpty(currentResult.errorMessage)
+                            ? $"⚠ Ціль ходів ще не виконана: {gotMoves} / {wantMoves}. Збереження доступне."
+                            : currentResult.errorMessage,
+                        MessageType.Warning);
+                }
+                else if (!meetsTarget)
+                {
+                    EditorGUILayout.HelpBox(
+                        $"⚠ Ціль ходів ще не виконана: {gotMoves} / {wantMoves}. Збереження доступне.",
+                        MessageType.Warning);
+                }
+                else if (customTier && gotMoves < wantMoves)
+                {
+                    EditorGUILayout.HelpBox(
+                        $"Дошка зі твоїх налаштувань. Розв'язок {gotMoves} ходів (слайдер {wantMoves}).",
+                        MessageType.Info);
+                }
+
+                if (!string.IsNullOrEmpty(LegoLevelGenerator.LastDiagnostics))
+                    EditorGUILayout.HelpBox("Діагностика: " + LegoLevelGenerator.LastDiagnostics, MessageType.None);
 
                 DrawResultStats(meetsTarget);
                 DrawGridVisualizer(currentResult.levelData);
@@ -635,6 +696,10 @@ namespace LegoPuzzle.Editor
 
                 bool hell = currentSettings.difficultyTier == LegoLevelGenerator.DifficultyTier.Nightmare
                             || currentSettings.brutalFeel;
+                // Автоматичний seed з пресету давав один і той самий рівень на кожну генерацію.
+                int seedBackup = currentSettings.randomSeed;
+                if (!seedPinnedByUser)
+                    currentSettings.randomSeed = 0;
                 currentResult = LegoLevelGenerator.GenerateLevel(
                     currentSettings,
                     (progress, status) =>
@@ -644,24 +709,31 @@ namespace LegoPuzzle.Editor
                             string.IsNullOrEmpty(status) ? "Йде пошук розв'язуваного рівня…" : status,
                             progress);
                     },
-                    timeBudgetSeconds: 0f); // 0 = без ліміту; зупинка лише Cancel
+                    timeBudgetSeconds: hell ? 120f : 90f);
+                currentSettings.randomSeed = seedBackup;
 
                 if (currentResult.success && currentResult.levelData != null)
                 {
                     currentResult.levelData.levelIndex = currentSettings.levelIndex;
                     currentResult.levelData.levelTitle = currentSettings.levelTitle;
                     int barriers = 0;
+                    int mysteries = 0;
                     if (currentResult.levelData.pieces != null)
                     {
                         foreach (var p in currentResult.levelData.pieces)
                         {
-                            if (p != null && p.isMovableBarrier) barriers++;
+                            if (p == null) continue;
+                            if (p.isMovableBarrier) barriers++;
+                            if (p.isMysteryBlock) mysteries++;
                         }
                     }
                     string barrierMsg = currentSettings.allowMovableBarriers
                         ? (barriers > 0 ? $", 🧱 бар'єрів: {barriers}" : ", 🧱 бар'єри: не вдалося розмістити")
                         : "";
-                    Debug.Log($"<color=green>LegoLevelGenerator: Рівень {currentSettings.levelIndex} успішно згенеровано! Складність: {currentSettings.difficultyTier}, Архетип: {currentSettings.archetype}, Оптимально ходів: {currentResult.solverResult.optimalMoves}{barrierMsg}</color>");
+                    string mysteryMsg = currentSettings.allowMysteryBlocks
+                        ? (mysteries > 0 ? $", ❓ mystery: {mysteries}" : ", ❓ mystery: не вдалося")
+                        : "";
+                    Debug.Log($"<color=green>LegoLevelGenerator: Рівень {currentSettings.levelIndex} успішно згенеровано! Складність: {currentSettings.difficultyTier}, Архетип: {currentSettings.archetype}, Оптимально ходів: {currentResult.solverResult.optimalMoves}{barrierMsg}{mysteryMsg}</color>");
                 }
                 else
                 {
@@ -713,6 +785,7 @@ namespace LegoPuzzle.Editor
             int frozenGateCells = 0;
             int barrierCount = 0;
             int doubleCount = 0;
+            int mysteryCount = 0;
             if (currentResult.levelData.pieces != null)
             {
                 foreach (var p in currentResult.levelData.pieces)
@@ -721,6 +794,7 @@ namespace LegoPuzzle.Editor
                     if (p.IsFrozen) frozenCount++;
                     if (p.isMovableBarrier) barrierCount++;
                     if (p.isDoubleBlock) doubleCount++;
+                    if (p.isMysteryBlock) mysteryCount++;
                 }
             }
 
@@ -765,6 +839,18 @@ namespace LegoPuzzle.Editor
             {
                 GUI.color = new Color(1f, 0.55f, 0.35f);
                 EditorGUILayout.LabelField("🧱 0 (не вдалось)", EditorStyles.boldLabel, GUILayout.Width(120));
+                GUI.color = Color.white;
+            }
+            if (mysteryCount > 0)
+            {
+                GUI.color = new Color(0.75f, 0.75f, 0.85f);
+                EditorGUILayout.LabelField($"❓ {mysteryCount}", EditorStyles.boldLabel, GUILayout.Width(50));
+                GUI.color = Color.white;
+            }
+            else if (currentSettings.allowMysteryBlocks)
+            {
+                GUI.color = new Color(1f, 0.55f, 0.35f);
+                EditorGUILayout.LabelField("❓ 0 (не вдалось)", EditorStyles.boldLabel, GUILayout.Width(120));
                 GUI.color = Color.white;
             }
             EditorGUILayout.EndHorizontal();
@@ -1004,6 +1090,7 @@ namespace LegoPuzzle.Editor
                 batchAllowFrozenPieces = EditorGUILayout.ToggleLeft("Дозволити заморожені блоки (❄ Заморозка)", batchAllowFrozenPieces);
                 batchAllowFrozenGates = EditorGUILayout.ToggleLeft("Дозволити заморожені ворота (❄🚪)", batchAllowFrozenGates);
                 batchAllowMovableBarriers = EditorGUILayout.ToggleLeft("Дозволити рухомі бар'єри (🧱)", batchAllowMovableBarriers);
+                batchAllowMysteryBlocks = EditorGUILayout.ToggleLeft("Дозволити невідомі блоки (❓ Mystery)", batchAllowMysteryBlocks);
                 batchAllowUniversalGates = EditorGUILayout.ToggleLeft("Дозволити універсальні ворота (★) [За замовчуванням ВИМКНЕНО]", batchAllowUniversalGates);
                 batchRandomizeArchetypes = EditorGUILayout.ToggleLeft("Урізноманітнювати форми полів (I/H, галерея, мости, лабіринти)", batchRandomizeArchetypes);
                 EditorGUI.indentLevel--;
@@ -1116,6 +1203,15 @@ namespace LegoPuzzle.Editor
                         s.allowMovableBarriers = true;
                         if (s.movableBarrierCount < 1)
                             s.movableBarrierCount = 1;
+                    }
+                    if (!batchAllowMysteryBlocks)
+                    {
+                        s.allowMysteryBlocks = false;
+                        s.mysteryBlockCount = 0;
+                    }
+                    else if (s.allowMysteryBlocks && s.mysteryBlockCount < 1)
+                    {
+                        s.mysteryBlockCount = 1;
                     }
                     s.allowUniversalGates = batchAllowUniversalGates;
 
@@ -1303,6 +1399,7 @@ namespace LegoPuzzle.Editor
             EditorGUILayout.LabelField($"• Заморожені ворота (❄🚪): {(curve.allowFrozenGates ? $"{curve.frozenGateCount} груп (лічильник до {curve.maxGateFreezeCount})" : "Вимкнено")}");
             EditorGUILayout.LabelField($"• Подвійні блоки (▣): {(curve.allowDoubleBlocks ? $"{curve.doubleBlockCount} шт" : "Вимкнено")}");
             EditorGUILayout.LabelField($"• Рухомі бар'єри (🧱): {(curve.allowMovableBarriers ? $"{curve.movableBarrierCount} шт" : "Вимкнено")}");
+            EditorGUILayout.LabelField($"• Невідомі блоки (❓): {(curve.allowMysteryBlocks ? $"{curve.mysteryBlockCount} шт" : "Вимкнено")}");
             EditorGUILayout.LabelField($"• Ворота: Строго кольорові");
             EditorGUILayout.LabelField($"• Цільова мін. к-сть ходів: {curve.targetMinMoves} кроків");
             EditorGUILayout.LabelField($"• Ліміт часу: {curve.timeLimitSeconds} сек");

@@ -63,6 +63,11 @@ namespace LegoPuzzle.Runtime
         public bool menuUnlockTutorialDailyShown;
         public bool menuUnlockTutorialSlotsShown;
         public bool menuUnlockTutorialLottoShown;
+        public bool menuUnlockTutorialCubePassShown;
+        public bool menuUnlockTutorialCaseShopShown;
+
+        /// <summary>Confetti played the first time Cube Pass panel is opened.</summary>
+        public bool cubePassFirstOpenConfettiShown;
 
         // Level 10 one-direction move mechanic unlock modal (once)
         public bool mechanicUnlockTutorialOneWayShown;
@@ -78,6 +83,32 @@ namespace LegoPuzzle.Runtime
 
         // Level 50 frozen gate mechanic unlock modal (once)
         public bool mechanicUnlockTutorialFrozenGateShown;
+
+        // Level 60 mystery / unknown block mechanic unlock modal (once)
+        public bool mechanicUnlockTutorialMysteryBlockShown;
+
+        // Cube Pass (battle-pass style track)
+        public int cubePassPoints = 0;
+        public bool cubePassPremiumUnlocked = false;
+        /// <summary>Bitmask of claimed free steps (bit0 = step 1).</summary>
+        public int cubePassFreeClaimedMask = 0;
+        /// <summary>Bitmask of claimed premium steps (bit0 = step 1).</summary>
+        public int cubePassPremiumClaimedMask = 0;
+        /// <summary>UTC ticks when the current pass season ends (0 = unset).</summary>
+        public long cubePassSeasonEndUtcTicks = 0;
+        /// <summary>
+        /// True once Cube Pass is unlocked (level 25+) and progress tracking has been armed.
+        /// Pre-unlock level clears must not count; first arm wipes any accidental pre-unlock points.
+        /// </summary>
+        public bool cubePassProgressEnabled = false;
+
+        // Case Shop (кейси з бустерами)
+        /// <summary>Cases opened since the last free bonus Epic case (0..casesForBonus).</summary>
+        public int caseShopBonusProgress = 0;
+        /// <summary>Total cases opened (stats only).</summary>
+        public int caseShopTotalOpened = 0;
+        /// <summary>UTC ticks when the free rewarded-ad Common case becomes available again (0 = ready now).</summary>
+        public long caseShopFreeAdReadyUtcTicks = 0;
 
         // Налаштування гри
         public SettingsSaveData settings = new SettingsSaveData();

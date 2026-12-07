@@ -179,10 +179,11 @@ namespace LegoPuzzle.Editor
             bool log)
         {
 
-            Sprite coin = FindSprite("UI-pack_Sprite_1_11");
-            Sprite hammer = FindSprite("image-removebg-preview");
-            Sprite freeze = FindSprite("image-removebg-preview(1)");
-            Sprite hint = FindSprite("image-removebg-preview(2)");
+            Sprite coin = FindSprite("Golden LEGO-Style Coin Icon") ?? FindSprite("UI-pack_Sprite_1_11");
+            Sprite hammer = FindSprite("LEGO Brick-Built Hammer Render")
+                            ?? FindSprite("image-removebg-preview");
+            Sprite freeze = FindSprite("LEGO Ice Crystal with Golden Core") ?? FindSprite("image-removebg-preview(1)");
+            Sprite hint = FindSprite("Glowing LEGO Amber Lightbulb") ?? FindSprite("image-removebg-preview(2)");
             Sprite gem = FindSprite("gem") ?? FindSprite("Gem") ?? FindSprite("UI-pack_Sprite_1_11");
             Sprite rounded = FindSprite("UI-pack_Sprite_1_01") ?? FindSprite("UI-pack_Sprite_1_37");
 
@@ -402,7 +403,8 @@ namespace LegoPuzzle.Editor
                 so.FindProperty("hintSprite").objectReferenceValue = hint;
             if (so.FindProperty("freezeSprite").objectReferenceValue == null)
                 so.FindProperty("freezeSprite").objectReferenceValue = freeze;
-            if (so.FindProperty("hammerSprite").objectReferenceValue == null)
+            // Always refresh hammer — keep LEGO Brick-Built Hammer Render in sync.
+            if (hammer != null)
                 so.FindProperty("hammerSprite").objectReferenceValue = hammer;
             if (so.FindProperty("coinSprite").objectReferenceValue == null)
                 so.FindProperty("coinSprite").objectReferenceValue = coin;

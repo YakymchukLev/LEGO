@@ -35,6 +35,7 @@ namespace LegoPuzzle.Editor
         private bool pieceIsDoubleBlock = false;
         private BlockColorType pieceInnerColorType = BlockColorType.Blue;
         private bool pieceIsMovableBarrier = false;
+        private bool pieceIsMysteryBlock = false;
 
         // Виділена деталь для редагування
         private LegoPieceData selectedPiece = null;
@@ -472,6 +473,7 @@ namespace LegoPuzzle.Editor
                 if (pieceIsMovableBarrier)
                 {
                     pieceIsDoubleBlock = false;
+                    pieceIsMysteryBlock = false;
                     if (pieceRestriction == MoveRestriction.Locked)
                         pieceRestriction = MoveRestriction.Free;
                     if (!wasBarrier || selectedShape == null)
@@ -498,7 +500,18 @@ namespace LegoPuzzle.Editor
                 }
                 else
                 {
-                    pieceColorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір деталі", pieceColorType);
+                    pieceIsMysteryBlock = EditorGUILayout.ToggleLeft("❓ Невідомий блок (чорний з «?», колір прихований)", pieceIsMysteryBlock);
+                    if (pieceIsMysteryBlock)
+                    {
+                        pieceIsDoubleBlock = false;
+                        pieceColorType = (BlockColorType)EditorGUILayout.EnumPopup("Тег кольору (для воріт)", pieceColorType);
+                        EditorGUILayout.HelpBox("Виглядає чорним з «?». Тег кольору не видно гравцю, але блок виходить лише у ворота цього кольору. Знищується молотком.", MessageType.Info);
+                    }
+                    else
+                    {
+                        pieceColorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір деталі", pieceColorType);
+                    }
+
                     pieceRestriction = (MoveRestriction)EditorGUILayout.EnumPopup("Обмеження руху", pieceRestriction);
                     pieceRotation = EditorGUILayout.IntSlider($"Поворот ({pieceRotation * 90}°)", pieceRotation, 0, 3);
                     pieceFlipHorizontal = EditorGUILayout.Toggle("Дзеркало по X (Flip X)", pieceFlipHorizontal);
@@ -517,12 +530,15 @@ namespace LegoPuzzle.Editor
                         EditorGUILayout.HelpBox($"Блок буде замороженим! Для розморозки потрібно знищити {pieceFreezeCount} інш. блоків.", MessageType.Info);
                     }
 
-                    EditorGUILayout.Space(4);
-                    pieceIsDoubleBlock = EditorGUILayout.ToggleLeft("▣ Подвійний блок (2 шари)", pieceIsDoubleBlock);
-                    if (pieceIsDoubleBlock)
+                    if (!pieceIsMysteryBlock)
                     {
-                        pieceInnerColorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір нижнього шару", pieceInnerColorType);
-                        EditorGUILayout.HelpBox("У вирізі видно колір нижнього шару. Перше знищення знімає лише верх — низ стає звичайним блоком.", MessageType.Info);
+                        EditorGUILayout.Space(4);
+                        pieceIsDoubleBlock = EditorGUILayout.ToggleLeft("▣ Подвійний блок (2 шари)", pieceIsDoubleBlock);
+                        if (pieceIsDoubleBlock)
+                        {
+                            pieceInnerColorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір нижнього шару", pieceInnerColorType);
+                            EditorGUILayout.HelpBox("У вирізі видно колір нижнього шару. Перше знищення знімає лише верх — низ стає звичайним блоком.", MessageType.Info);
+                        }
                     }
                 }
             }
@@ -552,6 +568,7 @@ namespace LegoPuzzle.Editor
                     {
                         selectedPiece.isRequiredForWin = false;
                         selectedPiece.isDoubleBlock = false;
+                        selectedPiece.isMysteryBlock = false;
                         if (selectedPiece.moveRestriction == MoveRestriction.Locked)
                             selectedPiece.moveRestriction = MoveRestriction.Free;
 
@@ -576,7 +593,18 @@ namespace LegoPuzzle.Editor
                     }
                     else
                     {
-                        selectedPiece.colorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір деталі", selectedPiece.colorType);
+                        selectedPiece.isMysteryBlock = EditorGUILayout.ToggleLeft("❓ Невідомий блок", selectedPiece.isMysteryBlock);
+                        if (selectedPiece.isMysteryBlock)
+                        {
+                            selectedPiece.isDoubleBlock = false;
+                            selectedPiece.colorType = (BlockColorType)EditorGUILayout.EnumPopup("Тег кольору (для воріт)", selectedPiece.colorType);
+                            EditorGUILayout.HelpBox("Чорний з «?». Колір прихований, але блок виходить лише у ворота свого тега. Молоток знищує повністю.", MessageType.Info);
+                        }
+                        else
+                        {
+                            selectedPiece.colorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір деталі", selectedPiece.colorType);
+                        }
+
                         selectedPiece.moveRestriction = (MoveRestriction)EditorGUILayout.EnumPopup("Обмеження руху", selectedPiece.moveRestriction);
                         selectedPiece.rotationSteps = EditorGUILayout.IntSlider($"Поворот ({selectedPiece.rotationSteps * 90}°)", selectedPiece.rotationSteps, 0, 3);
                         selectedPiece.flipHorizontal = EditorGUILayout.Toggle("Дзеркало по X (Flip X)", selectedPiece.flipHorizontal);
@@ -595,12 +623,15 @@ namespace LegoPuzzle.Editor
                             EditorGUILayout.HelpBox($"Блок заморожений! Він стане рухомим тільки після знищення {selectedPiece.freezeCount} інших блоків.", MessageType.Warning);
                         }
 
-                        EditorGUILayout.Space(4);
-                        selectedPiece.isDoubleBlock = EditorGUILayout.ToggleLeft("▣ Подвійний блок (2 шари)", selectedPiece.isDoubleBlock);
-                        if (selectedPiece.isDoubleBlock)
+                        if (!selectedPiece.isMysteryBlock)
                         {
-                            selectedPiece.innerColorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір нижнього шару", selectedPiece.innerColorType);
-                            EditorGUILayout.HelpBox("Перше знищення (вихід / молоток) знімає верхній шар; низ лишається як звичайний блок.", MessageType.Info);
+                            EditorGUILayout.Space(4);
+                            selectedPiece.isDoubleBlock = EditorGUILayout.ToggleLeft("▣ Подвійний блок (2 шари)", selectedPiece.isDoubleBlock);
+                            if (selectedPiece.isDoubleBlock)
+                            {
+                                selectedPiece.innerColorType = (BlockColorType)EditorGUILayout.EnumPopup("Колір нижнього шару", selectedPiece.innerColorType);
+                                EditorGUILayout.HelpBox("Перше знищення (вихід / молоток) знімає верхній шар; низ лишається як звичайний блок.", MessageType.Info);
+                            }
                         }
 
                         selectedPiece.isRequiredForWin = EditorGUILayout.Toggle("Потрібен для перемоги", selectedPiece.isRequiredForWin);
@@ -1153,7 +1184,9 @@ namespace LegoPuzzle.Editor
                     }
                     GUI.backgroundColor = Color.white;
 
-                    EditorGUILayout.LabelField(p.isMovableBarrier ? "🧱 Бар'єр" : p.colorType.ToString(), GUILayout.Width(75));
+                    EditorGUILayout.LabelField(
+                        p.isMovableBarrier ? "🧱 Бар'єр" : (p.isMysteryBlock ? $"❓{p.colorType}" : p.colorType.ToString()),
+                        GUILayout.Width(75));
                     string restrName = p.moveRestriction switch
                     {
                         MoveRestriction.HorizontalOnly => "↔ Гориз.",
@@ -1178,6 +1211,10 @@ namespace LegoPuzzle.Editor
                     else if (p.isMovableBarrier)
                     {
                         EditorGUILayout.LabelField("🧱 Не для win", EditorStyles.miniLabel, GUILayout.Width(95));
+                    }
+                    else if (p.isMysteryBlock)
+                    {
+                        EditorGUILayout.LabelField("❓ Mystery", EditorStyles.miniLabel, GUILayout.Width(95));
                     }
                     else if (p.freezeCount > 0)
                     {
@@ -1274,9 +1311,10 @@ namespace LegoPuzzle.Editor
                             ? MoveRestriction.Free
                             : pieceRestriction,
                         freezeCount = pieceFreezeCount,
-                        isDoubleBlock = pieceIsMovableBarrier ? false : pieceIsDoubleBlock,
+                        isDoubleBlock = (pieceIsMovableBarrier || pieceIsMysteryBlock) ? false : pieceIsDoubleBlock,
                         innerColorType = pieceInnerColorType,
                         isMovableBarrier = pieceIsMovableBarrier,
+                        isMysteryBlock = pieceIsMovableBarrier ? false : pieceIsMysteryBlock,
                         isRequiredForWin = !pieceIsMovableBarrier
                     };
 

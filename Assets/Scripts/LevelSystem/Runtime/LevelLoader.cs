@@ -656,28 +656,10 @@ namespace LegoPuzzle.Runtime
                 if (RemainingTime <= 0f)
                 {
                     RemainingTime = 0f;
-                    IsGameplayActive = false;
                     UpdateTimerUI(0f);
                     OnTimerUpdated?.Invoke(0f);
-                    PlayLevelLostSound();
-                    OnLevelLost?.Invoke();
                     Debug.Log("<color=red>Time's up! Level failed.</color>");
-
-                    // Deduct heart on level loss
-                    if (HeartManager.Instance != null)
-                    {
-                        HeartManager.Instance.DeductHeart();
-                    }
-
-                    if (losePanel != null)
-                    {
-                        UIButtonPressEffect.AttachToAllIn(losePanel);
-                        UIPanelSlideIn.AttachTo(losePanel).EnableImpactShake(true);
-                        UILostPanelProgress.AttachTo(losePanel);
-                        UILegoBrickDebris.AttachTo(losePanel);
-                        AttachPrimaryButtonPolish(losePanel);
-                        losePanel.SetActive(true);
-                    }
+                    FailLevel();
                 }
                 else
                 {
@@ -1267,8 +1249,89 @@ namespace LegoPuzzle.Runtime
 
             autoExitCoroutine = null;
 
+            yield return WaitUntilBoardSettled();
+            TryFailIfNoMovesLeft();
+
             // Рука лише після авто-виходів і тільки для реального ходу гравця (не auto-exit).
             EnsureFirstLevelTutorialHand();
+        }
+
+        private IEnumerator WaitUntilBoardSettled()
+        {
+            float timeout = 4f;
+            while (timeout > 0f && IsAnyPieceSettling())
+            {
+                timeout -= Time.deltaTime;
+                yield return null;
+            }
+        }
+
+        private bool IsAnyPieceSettling()
+        {
+            if (activePieces == null) return false;
+            for (int i = 0; i < activePieces.Count; i++)
+            {
+                var piece = activePieces[i];
+                if (piece != null && piece.gameObject.activeSelf && piece.IsSettling)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool HasAnyLegalMove()
+        {
+            if (activePieces == null || MovementValidator == null) return true;
+
+            for (int i = 0; i < activePieces.Count; i++)
+            {
+                var piece = activePieces[i];
+                if (piece == null || !piece.gameObject.activeSelf || piece.IsExiting) continue;
+                if (piece.PieceData == null) continue;
+                if (piece.PieceData.isMovableBarrier == false && piece.PieceData.moveRestriction == MoveRestriction.Locked) continue;
+                if (piece.IsFrozen) continue;
+
+                MovementValidator.GetSlideRangeHorizontal(piece, piece.CurrentOrigin, out int minX, out int maxX);
+                if (minX != 0 || maxX != 0) return true;
+
+                MovementValidator.GetSlideRangeVertical(piece, piece.CurrentOrigin, out int minY, out int maxY);
+                if (minY != 0 || maxY != 0) return true;
+            }
+
+            return false;
+        }
+
+        private void TryFailIfNoMovesLeft()
+        {
+            if (!IsGameplayActive || isLevelWon) return;
+            if (HasAnyLegalMove()) return;
+
+            Debug.Log("<color=red>No moves left! Level failed.</color>");
+            FailLevel();
+        }
+
+        private void FailLevel()
+        {
+            if (!IsGameplayActive || isLevelWon) return;
+
+            IsGameplayActive = false;
+            PlayLevelLostSound();
+            OnLevelLost?.Invoke();
+
+            if (HeartManager.Instance != null)
+                HeartManager.Instance.DeductHeart();
+
+            ShowLosePanel();
+        }
+
+        private void ShowLosePanel()
+        {
+            if (losePanel == null) return;
+            UIButtonPressEffect.AttachToAllIn(losePanel);
+            UIPanelSlideIn.AttachTo(losePanel).EnableImpactShake(true);
+            UILostPanelProgress.AttachTo(losePanel);
+            UILegoBrickDebris.AttachTo(losePanel);
+            AttachPrimaryButtonPolish(losePanel);
+            losePanel.SetActive(true);
         }
 
         private int moveSoundToggle = 0;
@@ -2402,6 +2465,8 @@ namespace LegoPuzzle.Runtime
                 {
                     GemManager.Instance.AddGems(1);
                 }
+
+                CubePassService.NotifyLevelCompleted();
 
                 OnLevelWon?.Invoke();
                 if (fromHammer)

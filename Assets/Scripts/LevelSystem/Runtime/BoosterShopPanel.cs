@@ -484,11 +484,14 @@ namespace LegoPuzzle.Runtime
                         result = ExtractIconFromBooster(freeze.transform);
                         if (result != null) return result;
                     }
-                    result = Resources.Load<Sprite>("Sprites/image-removebg-preview(1)");
+                    result = Resources.Load<Sprite>("Sprites/LEGO Ice Crystal with Golden Core")
+                             ?? Resources.Load<Sprite>("Sprites/image-removebg-preview(1)");
 #if UNITY_EDITOR
                     if (result == null)
                     {
-                        result = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/image-removebg-preview(1).png");
+                        result = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Busters/LEGO Ice Crystal with Golden Core.png")
+                                 ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/image-removebg-preview(1).png")
+                                 ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Busters/image-removebg-preview(1).png");
                     }
 #endif
                     if (result != null) return result;
@@ -502,11 +505,13 @@ namespace LegoPuzzle.Runtime
                         result = ExtractIconFromBooster(hammer.transform);
                         if (result != null) return result;
                     }
-                    result = Resources.Load<Sprite>("Sprites/image-removebg-preview");
+                    result = Resources.Load<Sprite>("Sprites/LEGO Brick-Built Hammer Render")
+                             ?? Resources.Load<Sprite>("Sprites/image-removebg-preview");
 #if UNITY_EDITOR
                     if (result == null)
                     {
-                        result = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/image-removebg-preview.png");
+                        result = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/LEGO Brick-Built Hammer Render.png")
+                                 ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/image-removebg-preview.png");
                     }
 #endif
                     if (result != null) return result;
@@ -520,11 +525,14 @@ namespace LegoPuzzle.Runtime
                         result = ExtractIconFromBooster(hint.transform);
                         if (result != null) return result;
                     }
-                    result = Resources.Load<Sprite>("Sprites/image-removebg-preview(2)");
+                    result = Resources.Load<Sprite>("Sprites/Glowing LEGO Amber Lightbulb")
+                             ?? Resources.Load<Sprite>("Sprites/image-removebg-preview(2)");
 #if UNITY_EDITOR
                     if (result == null)
                     {
-                        result = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/image-removebg-preview(2).png");
+                        result = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Busters/Glowing LEGO Amber Lightbulb.png")
+                                 ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/image-removebg-preview(2).png")
+                                 ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Busters/image-removebg-preview(2).png");
                     }
 #endif
                     if (result != null) return result;
@@ -1115,32 +1123,27 @@ namespace LegoPuzzle.Runtime
 
         private Sprite GetCoinSprite()
         {
-            if (coinSprite != null) return coinSprite;
+            if (coinSprite != null && coinSprite.name.IndexOf("Golden LEGO-Style Coin", StringComparison.OrdinalIgnoreCase) >= 0)
+                return coinSprite;
+
+            Sprite loaded = Resources.Load<Sprite>("Sprites/Golden LEGO-Style Coin Icon");
+            if (loaded != null)
+            {
+                coinSprite = loaded;
+                return loaded;
+            }
 
             var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
             foreach (var s in sprites)
             {
-                if (s.name == "UI-pack_Sprite_1_16" || s.name.IndexOf("coin", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (s != null && s.name.IndexOf("Golden LEGO-Style Coin", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     coinSprite = s;
                     return s;
                 }
             }
 
-#if UNITY_EDITOR
-            var allAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath("Assets/300Mind/2D Game UI Kit/Sprites/UI-pack_Sprite_1.png");
-            if (allAssets != null)
-            {
-                foreach (var a in allAssets)
-                {
-                    if (a is Sprite s && (s.name == "UI-pack_Sprite_1_16" || s.name.IndexOf("coin", StringComparison.OrdinalIgnoreCase) >= 0))
-                    {
-                        coinSprite = s;
-                        return s;
-                    }
-                }
-            }
-#endif
+            if (coinSprite != null) return coinSprite;
             return null;
         }
 

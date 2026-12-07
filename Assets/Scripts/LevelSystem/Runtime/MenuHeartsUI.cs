@@ -541,17 +541,32 @@ namespace LegoPuzzle.Runtime
 
         private Sprite GetHeartSprite()
         {
-            if (heartSprite != null) return heartSprite;
+            if (heartSprite != null && heartSprite.name.IndexOf("Glossy LEGO Heart", StringComparison.OrdinalIgnoreCase) >= 0)
+                return heartSprite;
+
+            Sprite loaded = Resources.Load<Sprite>("Sprites/Glossy LEGO Heart with Studded Highlights");
+            if (loaded != null)
+            {
+                heartSprite = loaded;
+                return loaded;
+            }
+
             var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
+            Sprite fallback = heartSprite;
             foreach (var s in sprites)
             {
-                if (s.name.IndexOf("heart", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (s == null) continue;
+                if (s.name.IndexOf("Glossy LEGO Heart", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     heartSprite = s;
                     return s;
                 }
+                if (fallback == null && s.name.IndexOf("heart", StringComparison.OrdinalIgnoreCase) >= 0)
+                    fallback = s;
             }
-            return null;
+
+            heartSprite = fallback;
+            return fallback;
         }
 
         private Sprite GetDefaultRoundedSprite()

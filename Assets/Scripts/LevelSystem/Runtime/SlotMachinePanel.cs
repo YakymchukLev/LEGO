@@ -1176,12 +1176,17 @@ namespace LegoPuzzle.Runtime
                 return;
             }
 
-            Sprite coinSprite = LoadProjectSprite("UI-pack_Sprite_1_16");
+            Sprite coinSprite = LoadProjectSprite("Golden LEGO-Style Coin Icon")
+                                 ?? LoadProjectSprite("UI-pack_Sprite_1_16");
             Sprite gemSprite = LoadProjectSprite("gem_icon");
-            Sprite heartSprite = LoadProjectSprite("heart_icon");
-            Sprite hammerSprite = LoadProjectSprite("image-removebg-preview");
-            Sprite freezeSprite = LoadProjectSprite("image-removebg-preview(1)");
-            Sprite hintSprite = LoadProjectSprite("image-removebg-preview(2)");
+            Sprite heartSprite = LoadProjectSprite("Glossy LEGO Heart with Studded Highlights")
+                                  ?? LoadProjectSprite("heart_icon");
+            Sprite hammerSprite = LoadProjectSprite("LEGO Brick-Built Hammer Render")
+                                  ?? LoadProjectSprite("image-removebg-preview");
+            Sprite freezeSprite = LoadProjectSprite("LEGO Ice Crystal with Golden Core")
+                                   ?? LoadProjectSprite("image-removebg-preview(1)");
+            Sprite hintSprite = LoadProjectSprite("Glowing LEGO Amber Lightbulb")
+                                 ?? LoadProjectSprite("image-removebg-preview(2)");
 
             Sprite fallback = gemSprite != null ? gemSprite : (heartSprite != null ? heartSprite : coinSprite);
 
@@ -1219,12 +1224,17 @@ namespace LegoPuzzle.Runtime
 
         private void PopulateDefaultItemsIfEmpty()
         {
-            Sprite coinSprite = LoadProjectSprite("UI-pack_Sprite_1_16");
+            Sprite coinSprite = LoadProjectSprite("Golden LEGO-Style Coin Icon")
+                                 ?? LoadProjectSprite("UI-pack_Sprite_1_16");
             Sprite gemSprite = LoadProjectSprite("gem_icon");
-            Sprite heartSprite = LoadProjectSprite("heart_icon");
-            Sprite hammerSprite = LoadProjectSprite("image-removebg-preview");
-            Sprite freezeSprite = LoadProjectSprite("image-removebg-preview(1)");
-            Sprite hintSprite = LoadProjectSprite("image-removebg-preview(2)");
+            Sprite heartSprite = LoadProjectSprite("Glossy LEGO Heart with Studded Highlights")
+                                  ?? LoadProjectSprite("heart_icon");
+            Sprite hammerSprite = LoadProjectSprite("LEGO Brick-Built Hammer Render")
+                                  ?? LoadProjectSprite("image-removebg-preview");
+            Sprite freezeSprite = LoadProjectSprite("LEGO Ice Crystal with Golden Core")
+                                   ?? LoadProjectSprite("image-removebg-preview(1)");
+            Sprite hintSprite = LoadProjectSprite("Glowing LEGO Amber Lightbulb")
+                                 ?? LoadProjectSprite("image-removebg-preview(2)");
 
             Sprite fallback = gemSprite != null ? gemSprite : (heartSprite != null ? heartSprite : coinSprite);
 

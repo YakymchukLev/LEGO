@@ -84,7 +84,10 @@ namespace LegoPuzzle.Editor
         {
             // Force classic palette in editor — never touch SaveDataService/settings mid-OnGUI.
             bool isBarrier = piece.isMovableBarrier;
-            Color pieceColor = isBarrier ? ObstacleBaseColor : piece.GetColor(false);
+            bool isMystery = piece.isMysteryBlock && !isBarrier;
+            Color pieceColor = isBarrier
+                ? ObstacleBaseColor
+                : (isMystery ? new Color(0.08f, 0.08f, 0.1f, 1f) : piece.GetColor(false));
 
             // Чітка темніша рамка навколо деталі LEGO
             Color pieceBorder = Color.Lerp(pieceColor, Color.black, 0.38f);
@@ -125,7 +128,7 @@ namespace LegoPuzzle.Editor
             EditorGUI.DrawRect(new Rect(studRect.x + 1f, studRect.y + 1f, studRect.width - 2f, studRect.height - 2f), studBg);
 
             // Подвійний блок: виріз по центру з кольором нижнього шару
-            if (piece.isDoubleBlock && piece.freezeCount <= 0 && !isBarrier)
+            if (piece.isDoubleBlock && piece.freezeCount <= 0 && !isBarrier && !isMystery)
             {
                 Color innerCol = piece.GetInnerColor();
                 float hole = Mathf.Round(studSize * 0.55f);
@@ -154,6 +157,10 @@ namespace LegoPuzzle.Editor
                     _ => "🧱"
                 };
             }
+            else if (isMystery)
+            {
+                glyph = "?";
+            }
             else if (piece.isDoubleBlock)
             {
                 glyph = "▣";
@@ -169,16 +176,19 @@ namespace LegoPuzzle.Editor
                 };
             }
 
-            Color textCol = piece.freezeCount > 0 ? Color.white : GetContrastingTextColor(studBg);
+            Color textCol = (piece.freezeCount > 0 || isMystery) ? Color.white : GetContrastingTextColor(studBg);
             int fontSize = piece.freezeCount > 0
                 ? Mathf.RoundToInt(size * 0.30f)
-                : (piece.moveRestriction == MoveRestriction.Free ? Mathf.RoundToInt(size * 0.36f) : Mathf.RoundToInt(size * 0.42f));
+                : (isMystery
+                    ? Mathf.RoundToInt(size * 0.48f)
+                    : (piece.moveRestriction == MoveRestriction.Free ? Mathf.RoundToInt(size * 0.36f) : Mathf.RoundToInt(size * 0.42f)));
             GUIStyle style = GetStyle(textCol, fontSize);
 
             string freezeInfo = piece.freezeCount > 0 ? $"\n❄ Лічильник заморозки: {piece.freezeCount}" : "";
             string doubleInfo = piece.isDoubleBlock ? $"\n▣ Подвійний → {piece.innerColorType}" : "";
+            string mysteryInfo = isMystery ? $"\n❓ Невідомий блок → тег {piece.colorType}" : "";
             string flipInfo = piece.flipHorizontal ? "\nДзеркало X: так" : "";
-            string tooltip = $"🧩 Деталь: {piece.pieceId}\nКолір: {piece.colorType}\nРух: {piece.moveRestriction}{freezeInfo}{doubleInfo}{flipInfo}\nКлітинка: ({x}, {y})";
+            string tooltip = $"🧩 Деталь: {piece.pieceId}\nКолір: {piece.colorType}\nРух: {piece.moveRestriction}{freezeInfo}{doubleInfo}{mysteryInfo}{flipInfo}\nКлітинка: ({x}, {y})";
             GUI.Label(innerRect, new GUIContent(glyph, tooltip), style);
         }
 

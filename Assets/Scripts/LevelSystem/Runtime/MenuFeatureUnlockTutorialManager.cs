@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace LegoPuzzle.Runtime
 {
     /// <summary>
-    /// Menu FTUE: when Daily (10) / Slots (15) / Lotto (20) unlock, show the same
+    /// Menu FTUE: when Daily (10) / Slots (15) / Lotto (20) / Cube Pass (25) / Case Shop (30) unlock, show the same
     /// dim + pointing hand used for booster unlocks, aimed at the newly unlocked button.
     /// Runs once per feature on the unlock level.
     /// </summary>
@@ -15,7 +15,9 @@ namespace LegoPuzzle.Runtime
         {
             Daily,
             Slots,
-            Lotto
+            Lotto,
+            CubePass,
+            CaseShop
         }
 
         [Header("Visual")]
@@ -75,6 +77,10 @@ namespace LegoPuzzle.Runtime
             if (TryBegin(FeatureKind.Slots, SlotsButton.UnlockLevel, FindSlotsButton))
                 yield break;
             if (TryBegin(FeatureKind.Lotto, LottoButton.UnlockLevel, FindLottoButton))
+                yield break;
+            if (TryBegin(FeatureKind.CubePass, CubePassButton.UnlockLevel, FindCubePassButton))
+                yield break;
+            if (TryBegin(FeatureKind.CaseShop, CaseShopButton.UnlockLevel, FindCaseShopButton))
                 yield break;
         }
 
@@ -144,6 +150,8 @@ namespace LegoPuzzle.Runtime
                 FeatureKind.Daily => data.menuUnlockTutorialDailyShown,
                 FeatureKind.Slots => data.menuUnlockTutorialSlotsShown,
                 FeatureKind.Lotto => data.menuUnlockTutorialLottoShown,
+                FeatureKind.CubePass => data.menuUnlockTutorialCubePassShown,
+                FeatureKind.CaseShop => data.menuUnlockTutorialCaseShopShown,
                 _ => false
             };
         }
@@ -158,6 +166,8 @@ namespace LegoPuzzle.Runtime
                 case FeatureKind.Daily: data.menuUnlockTutorialDailyShown = true; break;
                 case FeatureKind.Slots: data.menuUnlockTutorialSlotsShown = true; break;
                 case FeatureKind.Lotto: data.menuUnlockTutorialLottoShown = true; break;
+                case FeatureKind.CubePass: data.menuUnlockTutorialCubePassShown = true; break;
+                case FeatureKind.CaseShop: data.menuUnlockTutorialCaseShopShown = true; break;
             }
 
             SaveDataService.Instance.Save();
@@ -184,6 +194,18 @@ namespace LegoPuzzle.Runtime
 
             var lotto = FindAnyObjectByType<LottoButton>(FindObjectsInactive.Include);
             if (lotto != null) lotto.RefreshLockVisual();
+
+            var cubePass = FindAnyObjectByType<CubePassButton>(FindObjectsInactive.Include);
+            if (cubePass != null) cubePass.RefreshLockVisual();
+
+            var caseShop = FindAnyObjectByType<CaseShopButton>(FindObjectsInactive.Include);
+            if (caseShop != null) caseShop.RefreshLockVisual();
+        }
+
+        private static Button FindCaseShopButton()
+        {
+            var c = FindAnyObjectByType<CaseShopButton>(FindObjectsInactive.Include);
+            return c != null ? c.GetComponent<Button>() : null;
         }
 
         private static Button FindDailyButton()
@@ -201,6 +223,12 @@ namespace LegoPuzzle.Runtime
         private static Button FindLottoButton()
         {
             var c = FindAnyObjectByType<LottoButton>(FindObjectsInactive.Include);
+            return c != null ? c.GetComponent<Button>() : null;
+        }
+
+        private static Button FindCubePassButton()
+        {
+            var c = FindAnyObjectByType<CubePassButton>(FindObjectsInactive.Include);
             return c != null ? c.GetComponent<Button>() : null;
         }
 

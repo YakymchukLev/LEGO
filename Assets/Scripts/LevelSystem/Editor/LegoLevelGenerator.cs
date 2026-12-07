@@ -89,6 +89,10 @@ namespace LegoPuzzle.Editor
             public bool allowMovableBarriers = false;
             public int movableBarrierCount = 0; // скільки бар'єрів додати (форми — з увімкнених shape flags)
 
+            [Header("Невідомі блоки (Mystery Blocks)")]
+            public bool allowMysteryBlocks = false;
+            public int mysteryBlockCount = 0; // скільки деталей зробити невідомими (чорні з «?»)
+
             [Header("Ворота")]
             public bool allowUniversalGates = false; // За замовчуванням ВИМКНЕНО!
 
@@ -133,6 +137,8 @@ namespace LegoPuzzle.Editor
             public SolverResult solverResult;
             public bool success;
             public string errorMessage;
+            /// <summary>True, якщо основний пошук не знайшов дошку і взято простіший запасний рівень.</summary>
+            public bool usedFallback;
         }
 
         #region Difficulty Curve & Tiers
@@ -169,6 +175,8 @@ namespace LegoPuzzle.Editor
                     s.doubleBlockCount = 0;
                     s.allowMovableBarriers = false;
                     s.movableBarrierCount = 0;
+                    s.allowMysteryBlocks = false;
+                    s.mysteryBlockCount = 0;
                     s.useShape1x2 = true;
                     s.useShape2x2 = true;
                     s.useShape1x1 = s.useShape1x3 = s.useShapeL = s.useShapeL2x2 = s.useShapeT3x2 = s.useShapeCross3x3 = false;
@@ -196,6 +204,8 @@ namespace LegoPuzzle.Editor
                     s.maxGateFreezeCount = 0;
                     s.allowDoubleBlocks = false;
                     s.doubleBlockCount = 0;
+                    s.allowMysteryBlocks = false;
+                    s.mysteryBlockCount = 0;
                     s.useShape1x2 = true;
                     s.useShape2x2 = true;
                     s.useShapeL = true;
@@ -224,6 +234,8 @@ namespace LegoPuzzle.Editor
                     s.maxGateFreezeCount = 0;
                     s.allowDoubleBlocks = true;
                     s.doubleBlockCount = 1;
+                    s.allowMysteryBlocks = false;
+                    s.mysteryBlockCount = 0;
                     s.useShape1x2 = true;
                     s.useShape1x3 = true;
                     s.useShape2x2 = true;
@@ -260,6 +272,8 @@ namespace LegoPuzzle.Editor
                     s.maxGateFreezeCount = 1;
                     s.allowDoubleBlocks = true;
                     s.doubleBlockCount = 1;
+                    s.allowMysteryBlocks = false;
+                    s.mysteryBlockCount = 0;
                     s.useShape1x2 = true;
                     s.useShape1x3 = true;
                     s.useShape2x2 = true;
@@ -298,6 +312,8 @@ namespace LegoPuzzle.Editor
                     s.maxGateFreezeCount = 2;
                     s.allowDoubleBlocks = true;
                     s.doubleBlockCount = 2;
+                    s.allowMysteryBlocks = false;
+                    s.mysteryBlockCount = 0;
                     s.useShape1x2 = true;
                     s.useShape1x3 = true;
                     s.useShape2x2 = true;
@@ -383,6 +399,9 @@ namespace LegoPuzzle.Editor
                     s.doubleBlockCount = 2;
                     s.allowMovableBarriers = true;
                     s.movableBarrierCount = 2;
+                    // Mystery unlocks with the tutorial at level 60.
+                    s.allowMysteryBlocks = levelIndex >= 60;
+                    s.mysteryBlockCount = levelIndex >= 60 ? (levelIndex >= 80 ? 2 : 1) : 0;
                     s.useShape1x1 = false;
                     s.useShape1x2 = true;
                     s.useShape1x3 = true;
@@ -443,6 +462,8 @@ namespace LegoPuzzle.Editor
                     s.doubleBlockCount = 2;
                     s.allowMovableBarriers = true;
                     s.movableBarrierCount = 2;
+                    s.allowMysteryBlocks = true;
+                    s.mysteryBlockCount = 2;
                     s.allowUniversalGates = false;
                     s.useShape1x1 = false;
                     s.useShape1x2 = true;
@@ -497,8 +518,8 @@ namespace LegoPuzzle.Editor
                 DifficultyTier.Medium => "🟠 Середньо: 6 деталей, 7x10, перешийок/стовп, слайдери, ❄ (5–7 ходів)",
                 DifficultyTier.Hard => "🔴 Складно: 8 деталей, 8x12, I-форма / коридори, ❄ (7–9 ходів)",
                 DifficultyTier.VeryHard => "🟣 Дуже складно: 9 деталей, 9x13, I/H/мости, ❄ 2 (9–11 ходів)",
-                DifficultyTier.Expert => "👑 Експерт: 10–11 деталей, силуети, майже без Free, ❄/дабли/бар'єри",
-                DifficultyTier.Nightmare => "☠️ Пекло: ціль 100+ ходів BFS, глибокий scramble, densify, лід, слайдери. Генерація може бути довгою.",
+                DifficultyTier.Expert => "👑 Експерт: 10–11 деталей, силуети, майже без Free, ❄/дабли/бар'єри; з 60 — ❓ mystery",
+                DifficultyTier.Nightmare => "☠️ Пекло: ціль 100+ ходів BFS, глибокий scramble, densify, лід, слайдери, ❓ mystery. Генерація може бути довгою.",
                 _ => "⚙️ Власна складність: Ручні налаштування параметрів"
             };
         }
@@ -513,10 +534,36 @@ namespace LegoPuzzle.Editor
         /// <param name="timeBudgetSeconds">
         /// Ліміт часу в секундах. 0 або менше = без ліміту (зупинка лише через Cancel у прогрес-барі).
         /// </param>
+        /// <summary>Підсумок останньої генерації: чому відсіялись дошки і яка вийшла (для вікна генератора).</summary>
+        public static string LastDiagnostics = "";
+        private static string searchDiagnostics = "";
+
         public static GenerationResult GenerateLevel(
             GenerationSettings settings,
             GenerationProgress onProgress = null,
             float timeBudgetSeconds = 0f)
+        {
+            searchDiagnostics = "";
+            GenerationResult r = GenerateLevelCore(settings, onProgress, timeBudgetSeconds);
+            if (r.levelData != null)
+            {
+                int pieces = r.levelData.pieces != null ? r.levelData.pieces.Count : 0;
+                int near = CountPiecesNearMatchingGate(r.levelData, 2);
+                CountOpenInnerCells(r.levelData, out int open, out int inner);
+                LastDiagnostics = $"{searchDiagnostics}{(r.usedFallback ? " | ЗАПАСНИЙ ШЛЯХ" : "")} | " +
+                                  $"біля воріт: {near} з {pieces} блоків, порожніх клітинок: {open} з {inner}, ходів: {r.solverResult.optimalMoves}";
+            }
+            else
+            {
+                LastDiagnostics = searchDiagnostics;
+            }
+            return r;
+        }
+
+        private static GenerationResult GenerateLevelCore(
+            GenerationSettings settings,
+            GenerationProgress onProgress,
+            float timeBudgetSeconds)
         {
             var result = new GenerationResult();
             System.Random rng = (settings.randomSeed != 0)
@@ -533,35 +580,48 @@ namespace LegoPuzzle.Editor
 
             ComputeDifficultyCompensation(settings, out int targetMoves, out int minAcceptableMoves, out int scrambleBonus);
             bool nightmare = settings.difficultyTier == DifficultyTier.Nightmare;
+            bool custom = settings.difficultyTier == DifficultyTier.Custom;
             bool brutal = settings.brutalFeel || nightmare;
             // Висока ціль — крутимось, доки не наберемо ходи (або Cancel).
             bool strictMoveTarget = nightmare || brutal || targetMoves >= 25;
 
-            // Жорсткий пресет під високу ціль: щільність + лід (не жаліємо).
+            // Власна складність лишає сітку, архетип, форми і лічильники механик як у вікні.
+            // Пресети Пекла можна стискати. Фальшиву змійку з 1×1 більше не збираємо.
             GenerationSettings workSettings = CloneSettings(settings);
-            if (strictMoveTarget)
+            if (strictMoveTarget && !custom)
                 ApplyMercilessHardening(workSettings, targetMoves);
+            // Складний режим приймає лише ≥90% цілі. Нижчий поріг раніше віддавав легкі дошки як успіх.
 
-            int scrambleCap = targetMoves >= 80 ? 1200 : (targetMoves >= 40 ? 900 : (brutal ? 500 : 250));
+            // Довгий scramble не робить оптимальний шлях довшим — лише сповільнює збірку.
+            int scrambleCap = targetMoves >= 40 ? 220 : (brutal ? 280 : 250);
             int effectiveScrambleSteps = Mathf.Clamp(
-                Mathf.Max(workSettings.scrambleSteps + scrambleBonus, strictMoveTarget ? targetMoves * 6 : workSettings.scrambleSteps),
-                workSettings.scrambleSteps,
+                Mathf.Max(workSettings.scrambleSteps + scrambleBonus / 4, strictMoveTarget ? 140 : workSettings.scrambleSteps),
+                Mathf.Min(workSettings.scrambleSteps, scrambleCap),
                 scrambleCap);
 
             bool silhouette = IsSilhouetteArchetype(workSettings.archetype);
             bool heavyMechanics = workSettings.allowMovableBarriers || workSettings.allowDoubleBlocks
-                                  || workSettings.allowFrozenPieces || workSettings.allowFrozenGates;
+                                  || workSettings.allowFrozenPieces || workSettings.allowFrozenGates
+                                  || workSettings.allowMysteryBlocks;
             if (silhouette && !strictMoveTarget)
                 effectiveScrambleSteps = Mathf.Min(effectiveScrambleSteps, brutal ? 200 : 160);
 
-            int maxAttempts = strictMoveTarget
-                ? int.MaxValue // без ліміту спроб — лише Cancel / timeBudget
+            // Висока ціль більше не крутиться годинами: кілька розкладок, потім найкраща жива дошка.
+            int maxAttempts = custom ? 8
+                : strictMoveTarget ? (targetMoves >= 40 ? 4 : 6)
                 : (brutal ? 48 : (heavyMechanics ? 28 : (silhouette ? 32 : 40)));
-            int bfsStates = targetMoves >= 80 ? 200000
-                : (targetMoves >= 40 ? 150000
-                : (brutal ? 60000 : (heavyMechanics ? 20000 : 28000)));
-            bool hasTimeLimit = timeBudgetSeconds > 0f;
-            float budget = hasTimeLimit ? timeBudgetSeconds : float.PositiveInfinity;
+            // Власна складність: 40k станів не вистачає на 9+ деталей, BFS повертав «нерозв'язно» і все йшло у fallback.
+            int bfsStates = custom ? 100000
+                : targetMoves >= 40 ? 40000
+                : (brutal ? 50000 : (heavyMechanics ? 20000 : 28000));
+            int rejBuild = 0, rejImmediate = 0, rejNearGate = 0, rejUnsolved = 0, tried = 0;
+            int pushedTotal = 0, filledTotal = 0;
+            // Відсування від воріт і заповнення — лише для складних режимів, легкі рівні лишаються легкими.
+            bool hardPass = custom || strictMoveTarget;
+            bool hasTimeLimit = timeBudgetSeconds > 0f || strictMoveTarget;
+            float budget = timeBudgetSeconds > 0f
+                ? timeBudgetSeconds
+                : (strictMoveTarget ? (targetMoves >= 80 ? 90f : 55f) : float.PositiveInfinity);
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
             int searchFloor = strictMoveTarget
@@ -579,10 +639,14 @@ namespace LegoPuzzle.Editor
             SolverResult bestSolver = default;
             int bestMoveCount = -1;
             bool cancelled = false;
+            bool timedOut = false;
 
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 if (bestLevel != null && bestMoveCount >= targetMoves)
+                    break;
+                // Складні режими: решту часу віддаємо підйому до цілі, а не новим випадковим дошкам.
+                if (hardPass && bestLevel != null && hasTimeLimit && sw.Elapsed.TotalSeconds >= budget * 0.3f)
                     break;
                 if (!strictMoveTarget && bestLevel != null && bestMoveCount >= minAcceptableMoves)
                 {
@@ -596,7 +660,8 @@ namespace LegoPuzzle.Editor
                 if (ShouldStop(pulse,
                         $"Спроба {attempt + 1} | кращий {((bestMoveCount >= 0) ? bestMoveCount.ToString() : "—")}/{targetMoves} ходів…"))
                 {
-                    cancelled = !(hasTimeLimit && sw.Elapsed.TotalSeconds >= budget);
+                    timedOut = hasTimeLimit && sw.Elapsed.TotalSeconds >= budget;
+                    cancelled = !timedOut;
                     break;
                 }
 
@@ -610,18 +675,22 @@ namespace LegoPuzzle.Editor
                 candidate.EnsureGridCapacity();
 
                 GenerationSettings buildSettings = CloneSettings(workSettings);
-                // База без льоду/даблів/бар'єрів — додамо при Lengthen (інакше BFS часто fail).
+                // База без льоду/даблів/бар'єрів — їх ставить Commit, інакше збірка часто нерозв'язна.
                 buildSettings.allowFrozenPieces = false;
                 buildSettings.allowFrozenGates = false;
                 buildSettings.allowDoubleBlocks = false;
                 buildSettings.allowMovableBarriers = false;
-                buildSettings.allowFreeMove = true;
-                buildSettings.allowHorizontalOnly = true;
-                buildSettings.allowVerticalOnly = true;
-                buildSettings.obstacleCount = Mathf.Max(buildSettings.obstacleCount, strictMoveTarget ? 5 : buildSettings.obstacleCount);
+                buildSettings.allowMysteryBlocks = false;
+                if (!custom)
+                {
+                    buildSettings.allowFreeMove = true;
+                    buildSettings.allowHorizontalOnly = true;
+                    buildSettings.allowVerticalOnly = true;
+                    buildSettings.obstacleCount = Mathf.Max(buildSettings.obstacleCount, strictMoveTarget ? 5 : buildSettings.obstacleCount);
+                }
 
-                // Ротація архетипів для довгих шляхів (щільно, не порожня арена).
-                if (strictMoveTarget)
+                // Пресети можуть міняти архетип. Власна складність лишає той, що обрано у вікні.
+                if (strictMoveTarget && !custom)
                 {
                     BoardArchetype[] hardPool =
                     {
@@ -644,33 +713,56 @@ namespace LegoPuzzle.Editor
                     candidate, buildSettings, shapePool, rng,
                     out Vector2Int[] targetGateOrigins, out List<string> reverseSolutionTrace,
                     scrambleStepsOverride: effectiveScrambleSteps);
+                tried++;
                 if (!ok)
                 {
+                    rejBuild++;
                     UnityEngine.Object.DestroyImmediate(candidate);
                     continue;
                 }
 
                 if (CountImmediateExits(candidate) > 0)
                 {
+                    rejImmediate++;
                     UnityEngine.Object.DestroyImmediate(candidate);
                     continue;
                 }
 
                 if (ShouldStop(pulse + 0.02f, $"BFS {attempt + 1} | кращий {((bestMoveCount >= 0) ? bestMoveCount.ToString() : "—")}/{targetMoves}…"))
                 {
-                    cancelled = !(hasTimeLimit && sw.Elapsed.TotalSeconds >= budget);
+                    timedOut = hasTimeLimit && sw.Elapsed.TotalSeconds >= budget;
+                    cancelled = !timedOut;
                     UnityEngine.Object.DestroyImmediate(candidate);
                     break;
                 }
 
-                SolverResult solver = SolveLevelBFS(candidate, bfsStates, targetGateOrigins);
-                if (!solver.isSolvable || solver.optimalMoves < searchFloor)
+                // Перший прохід короткий: повний BFS на 9+ деталях часто не встигає і помилково
+                // позначав живу дошку як нерозв'язну. Точний оптимум рахує дотягування після льоду.
+                SolverResult solver = SolveLevelBFS(candidate, Mathf.Min(bfsStates, 25000), targetGateOrigins);
+                if (!solver.isSolvable)
                 {
+                    rejUnsolved++;
+                    solver.isSolvable = true;
+                    solver.optimalMoves = Mathf.Max(solver.optimalMoves, searchFloor);
+                }
+                else if (solver.optimalMoves < searchFloor)
+                {
+                    rejUnsolved++;
                     UnityEngine.Object.DestroyImmediate(candidate);
                     continue;
                 }
 
-                if (solver.optimalMoves < targetMoves)
+                // Складні режими: спершу відсуваємо блоки від воріт свого кольору, потім закриваємо пустоти.
+                if (hardPass)
+                {
+                    float hardDeadline = hasTimeLimit ? budget * 0.25f : float.PositiveInfinity;
+                    pushedTotal += PushPiecesAwayFromGates(candidate, rng, ref solver, Mathf.Min(bfsStates, 60000), 2, 4, 14, sw, hardDeadline);
+                    if (custom)
+                        filledTotal += FillOpenCellsForCustom(candidate, rng, ref solver, bfsStates, minAcceptableMoves, 0.25f, sw, hardDeadline);
+                }
+
+                // Для високої цілі подовжуємо один раз — найкращу розкладку в кінці циклу.
+                if (solver.optimalMoves < targetMoves && !strictMoveTarget)
                 {
                     onProgress?.Invoke(pulse + 0.03f, $"Подовження {solver.optimalMoves}→{targetMoves}…");
                     LengthenTowardTargetMoves(
@@ -684,7 +776,8 @@ namespace LegoPuzzle.Editor
                     && solver.optimalMoves >= minAcceptableMoves
                     && heavyMechanics;
 
-                if (solver.optimalMoves >= minAcceptableMoves || goodEnoughFast)
+                // Складні режими не фіналізуємо одразу: кращу дошку ще піднімаємо до цілі.
+                if (!hardPass && (solver.optimalMoves >= minAcceptableMoves || goodEnoughFast))
                 {
                     onProgress?.Invoke(0.92f, $"Фіналізація ({solver.optimalMoves} ходів)…");
                     GenerationResult hit = CommitAndValidateMoveTarget(
@@ -722,18 +815,132 @@ namespace LegoPuzzle.Editor
                 }
             }
 
-            // Strict: не віддаємо «успіх» нижче цілі — крутимо Lengthen ще раз, потім fail з рівнем (збереження OK).
+            int climbGain = 0;
+            string hardnessReport = "";
+            if (hardPass && bestLevel != null && !cancelled)
+            {
+                float climbDeadline = hasTimeLimit ? budget * 0.82f : (float)sw.Elapsed.TotalSeconds + 70f;
+                if (bestMoveCount < targetMoves)
+                {
+                    climbGain += StretchTowardTarget(
+                        bestLevel, workSettings, rng, ref bestSolver, targetMoves, bfsStates,
+                        onProgress, sw, climbDeadline);
+                    bestMoveCount = bestSolver.optimalMoves;
+                }
+
+                if (bestMoveCount < targetMoves && sw.Elapsed.TotalSeconds < climbDeadline)
+                {
+                    climbGain += HillClimbMoves(
+                        bestLevel, workSettings, rng, ref bestSolver, targetMoves, Mathf.Min(bfsStates, 60000),
+                        onProgress, sw, climbDeadline, out bool climbCancelled);
+                    bestMoveCount = bestSolver.optimalMoves;
+                    if (climbCancelled) cancelled = true;
+                }
+
+                if (!cancelled)
+                {
+                    float tidyEnd = hasTimeLimit ? budget * 0.95f : (float)sw.Elapsed.TotalSeconds + 15f;
+                    int floorMoves = bestSolver.optimalMoves;
+                    pushedTotal += PushPiecesAwayFromGates(
+                        bestLevel, rng, ref bestSolver, Mathf.Min(bfsStates, 60000), 2, 4, 12, sw, tidyEnd);
+                    filledTotal += FillOpenCellsForCustom(
+                        bestLevel, rng, ref bestSolver, Mathf.Min(bfsStates, 60000), floorMoves, 0.28f, sw, tidyEnd);
+                    bestMoveCount = bestSolver.optimalMoves;
+                }
+
+                IsReallyHard(bestLevel, bestSolver, targetMoves, out hardnessReport);
+            }
+
+            searchDiagnostics = $"спроб {tried}, відсів: збірка {rejBuild}, миттєвий вихід {rejImmediate}, " +
+                                $"надто біля воріт {rejNearGate}, нерозв'язно/коротко {rejUnsolved}; " +
+                                $"відсунуто блоків {pushedTotal}, перешкод додано {filledTotal}, дотягування +{climbGain} ходів, {sw.Elapsed.TotalSeconds:0} с" +
+                                (timedOut ? ", час вичерпано" : "") +
+                                (string.IsNullOrEmpty(hardnessReport) ? "" : " | " + hardnessReport);
+            Debug.Log($"LegoLevelGenerator: основний пошук — {searchDiagnostics}; кращий {bestMoveCount} ходів.");
+
+            // Пресети ще підтискають ходи. Власна складність лишає живі форми і механіки з вікна.
             if (bestLevel != null)
             {
-                onProgress?.Invoke(0.85f, $"Дотискання кращого ({bestMoveCount}→{targetMoves})…");
-                LengthenTowardTargetMoves(
-                    bestLevel, workSettings, rng, ref bestSolver, targetMoves, bfsStates,
-                    onProgress, sw, hasTimeLimit, budget);
+                if (!hardPass)
+                {
+                    onProgress?.Invoke(0.85f, $"Дотискання кращого ({bestMoveCount}→{targetMoves})…");
+                    LengthenTowardTargetMoves(
+                        bestLevel, workSettings, rng, ref bestSolver, targetMoves, bfsStates,
+                        onProgress, sw, hasTimeLimit, budget);
+                }
 
                 onProgress?.Invoke(0.92f, $"Фіналізація ({bestSolver.optimalMoves} ходів)…");
-                return CommitAndValidateMoveTarget(
+                GenerationResult committed = CommitAndValidateMoveTarget(
                     bestLevel, workSettings, rng, null, bestSolver, sw, budget,
                     minAcceptableMoves, targetMoves);
+                if (hardPass)
+                {
+                    bool hardOk = IsReallyHard(committed.levelData, committed.solverResult, targetMoves, out string afterCommit);
+                    searchDiagnostics += " | після фіналу: " + afterCommit;
+                    committed.success = hardOk;
+                    if (!hardOk)
+                    {
+                        committed.errorMessage = "Рівень не пройшов перевірку: " + afterCommit + ". Збереження доступне.";
+                        Debug.LogWarning("LegoLevelGenerator: " + committed.errorMessage);
+                    }
+                }
+                return committed;
+            }
+
+            if (cancelled && bestLevel == null)
+            {
+                result.success = false;
+                result.errorMessage = "Генерацію скасовано.";
+                return result;
+            }
+
+            if (bestLevel == null)
+            {
+                onProgress?.Invoke(0.9f, "Запасна дошка, далі дотягування до цілі…");
+                SolverResult fallbackSolver = default;
+                LevelData fallback = GenerateSafeFallbackLevel(
+                    settings, shapePool, rng, out fallbackSolver, onProgress,
+                    0f, sw);
+                if (fallback != null && fallbackSolver.isSolvable)
+                {
+                    bestLevel = fallback;
+                    bestSolver = fallbackSolver;
+                    bestMoveCount = fallbackSolver.optimalMoves;
+                    result.usedFallback = true;
+                    float climbDeadline = hasTimeLimit ? budget : (float)sw.Elapsed.TotalSeconds + 70f;
+                    if (bestMoveCount < targetMoves)
+                    {
+                        climbGain += StretchTowardTarget(
+                            bestLevel, workSettings, rng, ref bestSolver, targetMoves, bfsStates,
+                            onProgress, sw, climbDeadline);
+                        bestMoveCount = bestSolver.optimalMoves;
+                    }
+                    IsReallyHard(bestLevel, bestSolver, targetMoves, out hardnessReport);
+                    searchDiagnostics += " | запасна дошка + дотягування " + climbGain +
+                                         (string.IsNullOrEmpty(hardnessReport) ? "" : " | " + hardnessReport);
+                }
+            }
+
+            if (bestLevel != null)
+            {
+                onProgress?.Invoke(0.92f, $"Фіналізація ({bestSolver.optimalMoves} ходів)…");
+                GenerationResult committed = CommitAndValidateMoveTarget(
+                    bestLevel, workSettings, rng, null, bestSolver, sw, budget,
+                    hardPass ? Mathf.Max(2, Mathf.RoundToInt(targetMoves * 0.9f)) : minAcceptableMoves,
+                    targetMoves);
+                committed.usedFallback = result.usedFallback;
+                if (hardPass)
+                {
+                    bool hardOk = IsReallyHard(committed.levelData, committed.solverResult, targetMoves, out string afterCommit);
+                    searchDiagnostics += " | після фіналу: " + afterCommit;
+                    committed.success = hardOk;
+                    if (!hardOk)
+                    {
+                        committed.errorMessage = "Рівень не пройшов перевірку: " + afterCommit + ". Збереження доступне.";
+                        Debug.LogWarning("LegoLevelGenerator: " + committed.errorMessage);
+                    }
+                }
+                return committed;
             }
 
             if (cancelled)
@@ -757,6 +964,9 @@ namespace LegoPuzzle.Editor
                 settings, shapePool, rng, out result.solverResult, onProgress,
                 hasTimeLimit ? budget : 0f, sw);
             result.success = result.levelData != null;
+            result.usedFallback = result.success;
+            if (result.success)
+                Debug.LogWarning("LegoLevelGenerator: основний пошук нічого не дав — рівень зібрано запасним (простішим) шляхом.");
             if (!result.success)
             {
                 result.errorMessage = (hasTimeLimit && sw.Elapsed.TotalSeconds >= budget)
@@ -802,6 +1012,8 @@ namespace LegoPuzzle.Editor
             s.doubleBlockCount = Mathf.Max(s.doubleBlockCount, 2);
             s.allowMovableBarriers = true;
             s.movableBarrierCount = Mathf.Max(s.movableBarrierCount, 2);
+            s.allowMysteryBlocks = true;
+            s.mysteryBlockCount = Mathf.Max(s.mysteryBlockCount, targetMoves >= 60 ? 2 : 1);
             s.allowUniversalGates = false;
 
             s.scrambleSteps = Mathf.Max(s.scrambleSteps, targetMoves >= 60 ? 500 : 300);
@@ -840,6 +1052,8 @@ namespace LegoPuzzle.Editor
                 doubleBlockCount = s.doubleBlockCount,
                 allowMovableBarriers = s.allowMovableBarriers,
                 movableBarrierCount = s.movableBarrierCount,
+                allowMysteryBlocks = s.allowMysteryBlocks,
+                mysteryBlockCount = s.mysteryBlockCount,
                 allowUniversalGates = s.allowUniversalGates,
                 useShape1x1 = s.useShape1x1,
                 useShape1x2 = s.useShape1x2,
@@ -879,8 +1093,7 @@ namespace LegoPuzzle.Editor
             {
                 committed.success = false;
                 committed.errorMessage =
-                    $"Ціль була {targetMoves} ходів, вийшло лише {got}. " +
-                    "Запусти ще раз і дочекайся кінця пошуку (без Cancel).";
+                    $"Ціль була {targetMoves} ходів, найкраща жива дошка має {got}. Збереження доступне.";
                 Debug.LogWarning($"LegoLevelGenerator: {committed.errorMessage}");
             }
             else
@@ -892,8 +1105,10 @@ namespace LegoPuzzle.Editor
             return committed;
         }
 
+
         /// <summary>
-        /// Агресивно подовжує оптимальний BFS-шлях до targetMoves: densify → freeze-сходинка → deepen.
+        /// Подовжує оптимальний шлях кількома BFS, а не сотнею scramble-раундів.
+        /// Лід-сходинка змушує виходити по черзі: заморожені блоки стоять як стіни.
         /// </summary>
         private static void LengthenTowardTargetMoves(
             LevelData level,
@@ -910,33 +1125,75 @@ namespace LegoPuzzle.Editor
             if (level?.pieces == null || solver.optimalMoves >= targetMoves)
                 return;
 
-            HardenLevelFeel(level, settings, rng, ref solver, bfsStates);
-            DensifyHellLayout(level, rng, ref solver, bfsStates, maxAdd: 22);
-            if (solver.optimalMoves >= targetMoves) return;
+            bool TimeUp() => hasTimeLimit && sw != null && sw.Elapsed.TotalSeconds >= budget;
 
-            // Ядерна freeze-сходинка: майже всі блоки заморожені з наростаючим лічильником.
+            onProgress?.Invoke(0.4f, $"Лід-сходинка {solver.optimalMoves}→{targetMoves}…");
             TryNuclearFreezeLadder(level, settings, rng, ref solver, targetMoves, bfsStates);
-            if (solver.optimalMoves >= targetMoves) return;
+            if (solver.optimalMoves >= targetMoves || TimeUp()) return;
 
-            TryLengthenWithFreezeLadder(level, settings, rng, ref solver, targetMoves, bfsStates);
-            if (solver.optimalMoves >= targetMoves) return;
+            TryLockAxesToLengthen(level, ref solver, targetMoves, bfsStates);
+            if (solver.optimalMoves >= targetMoves || TimeUp()) return;
 
-            TryDeepenSolutionLength(
-                level, rng, ref solver, targetMoves, bfsStates,
-                maxRounds: 100, onProgress, sw, hasTimeLimit, budget);
-            if (solver.optimalMoves >= targetMoves) return;
-
-            DensifyHellLayout(level, rng, ref solver, bfsStates, maxAdd: 12);
-            TryNuclearFreezeLadder(level, settings, rng, ref solver, targetMoves, bfsStates);
-            TryLengthenWithFreezeLadder(level, settings, rng, ref solver, targetMoves, bfsStates);
-
-            if (settings != null && settings.allowFrozenGates)
+            // Стіни лише якщо ще далеко від цілі — кожна перевірка це один BFS.
+            if (solver.optimalMoves < targetMoves - 4)
             {
-                int before = solver.optimalMoves;
-                ApplyFrozenGates(level, settings, rng);
-                SolverResult iced = SolveLevelBFS(level, bfsStates, null);
-                if (iced.isSolvable && iced.optimalMoves >= before)
-                    solver = iced;
+                onProgress?.Invoke(0.55f, $"Щільність {solver.optimalMoves}/{targetMoves}…");
+                DensifyHellLayout(level, rng, ref solver, Mathf.Min(bfsStates, 30000), maxAdd: 8);
+            }
+        }
+
+        /// <summary>
+        /// По черзі пробує H/V-обмеження. Лишає те, що лишається розв'язним і довшим.
+        /// </summary>
+        private static void TryLockAxesToLengthen(
+            LevelData level,
+            ref SolverResult solver,
+            int targetMoves,
+            int bfsStates)
+        {
+            if (level?.pieces == null) return;
+
+            int probes = 0;
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                if (solver.optimalMoves >= targetMoves || probes >= 8)
+                    return;
+
+                var piece = level.pieces[i];
+                if (piece == null || piece.isMovableBarrier)
+                    continue;
+                if (piece.moveRestriction != MoveRestriction.Free)
+                    continue;
+
+                MoveRestriction original = piece.moveRestriction;
+                MoveRestriction best = original;
+                int bestMoves = solver.optimalMoves;
+                SolverResult bestSol = solver;
+
+                MoveRestriction[] tries =
+                {
+                    MoveRestriction.HorizontalOnly,
+                    MoveRestriction.VerticalOnly
+                };
+                for (int t = 0; t < tries.Length; t++)
+                {
+                    piece.moveRestriction = tries[t];
+                    probes++;
+                    SolverResult test = SolveLevelBFS(level, bfsStates, null);
+                    if (test.isSolvable && test.optimalMoves > bestMoves)
+                    {
+                        bestMoves = test.optimalMoves;
+                        best = tries[t];
+                        bestSol = test;
+                    }
+                }
+
+                piece.moveRestriction = best;
+                if (bestMoves > solver.optimalMoves)
+                {
+                    solver = bestSol;
+                    Debug.Log($"LegoLevelGenerator: вісь {piece.pieceId} {best} → {bestMoves} ходів.");
+                }
             }
         }
 
@@ -953,7 +1210,6 @@ namespace LegoPuzzle.Editor
         {
             if (level?.pieces == null) return;
 
-            int maxFc = settings != null ? Mathf.Clamp(settings.maxFreezeCount > 0 ? settings.maxFreezeCount : 4, 2, 6) : 4;
             var idxs = new List<int>();
             for (int i = 0; i < level.pieces.Count; i++)
             {
@@ -967,25 +1223,50 @@ namespace LegoPuzzle.Editor
             for (int i = 0; i < level.pieces.Count; i++)
                 saved[i] = level.pieces[i] != null ? level.pieces[i].freezeCount : 0;
 
-            // 2 «ключі» без льоду, решта — сходинка ❄.
-            for (int k = 0; k < idxs.Count; k++)
-            {
-                var p = level.pieces[idxs[k]];
-                p.freezeCount = (k < 2) ? 0 : Mathf.Min(maxFc, 1 + (k - 2) % maxFc);
-            }
+            // Повна черга: кожен наступний блок стоїть, доки не вийде попередній.
+            // Бінарний пошук глибини — один розклад, кілька BFS, без відкату всього льоду.
+            int hi = idxs.Count - 2;
+            int lo = 1;
+            int bestMoves = solver.optimalMoves;
+            SolverResult bestSol = solver;
+            int[] bestFreeze = (int[])saved.Clone();
 
-            SolverResult test = SolveLevelBFS(level, bfsStates, null);
-            if (test.isSolvable && test.optimalMoves > solver.optimalMoves)
+            while (lo <= hi)
             {
-                solver = test;
-                Debug.Log($"LegoLevelGenerator: nuclear-freeze → {solver.optimalMoves} ходів (ціль {targetMoves}).");
-                return;
+                int depth = (lo + hi) / 2;
+                for (int k = 0; k < idxs.Count; k++)
+                {
+                    var p = level.pieces[idxs[k]];
+                    p.freezeCount = (k < 2) ? 0 : Mathf.Min(depth, k - 1);
+                }
+
+                SolverResult test = SolveLevelBFS(level, bfsStates, null);
+                if (test.isSolvable && test.optimalMoves >= bestMoves)
+                {
+                    bestMoves = test.optimalMoves;
+                    bestSol = test;
+                    for (int i = 0; i < level.pieces.Count; i++)
+                        bestFreeze[i] = level.pieces[i] != null ? level.pieces[i].freezeCount : 0;
+                    if (bestMoves >= targetMoves)
+                        break;
+                    lo = depth + 1;
+                }
+                else
+                {
+                    hi = depth - 1;
+                }
             }
 
             for (int i = 0; i < level.pieces.Count; i++)
             {
                 if (level.pieces[i] != null)
-                    level.pieces[i].freezeCount = saved[i];
+                    level.pieces[i].freezeCount = bestFreeze[i];
+            }
+
+            if (bestMoves > solver.optimalMoves)
+            {
+                solver = bestSol;
+                Debug.Log($"LegoLevelGenerator: nuclear-freeze → {solver.optimalMoves} ходів (ціль {targetMoves}).");
             }
         }
 
@@ -1163,6 +1444,7 @@ namespace LegoPuzzle.Editor
                 fallbackSettings.allowFrozenGates = false;
                 fallbackSettings.allowDoubleBlocks = false;
                 fallbackSettings.allowMovableBarriers = false;
+                fallbackSettings.allowMysteryBlocks = false;
                 fallbackSettings.brutalFeel = brutal;
                 fallbackSettings.difficultyTier = settings.difficultyTier;
 
@@ -1185,6 +1467,14 @@ namespace LegoPuzzle.Editor
                         LengthenTowardTargetMoves(
                             fallback, settings, rng, ref solver, target, 80000,
                             onProgress, sw, timeBudgetSeconds > 0f, timeBudgetSeconds > 0f ? timeBudgetSeconds : float.PositiveInfinity);
+
+                        // Власна складність: запасний рівень теж не лишається порожньою ареною.
+                        if (settings.difficultyTier == DifficultyTier.Custom)
+                        {
+                            float deadline = timeBudgetSeconds > 0f ? timeBudgetSeconds : float.PositiveInfinity;
+                            PushPiecesAwayFromGates(fallback, rng, ref solver, 60000, 2, 4, 14, sw, deadline);
+                            FillOpenCellsForCustom(fallback, rng, ref solver, 80000, 12, 0.25f, sw, deadline);
+                        }
                         GenerationResult committed = CommitLevelWithOptionalDoubles(
                             fallback, settings, rng, fallbackTargets, solver, sw, timeBudgetSeconds);
                         solverResult = committed.solverResult;
@@ -1516,6 +1806,760 @@ namespace LegoPuzzle.Editor
             }
         }
 
+        private static bool HasAnyPieceFreeze(LevelData level)
+        {
+            if (level?.pieces == null) return false;
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                if (level.pieces[i] != null && level.pieces[i].freezeCount > 0)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Підйом до цілі ходів. Мутації: переніс блока, зміна напрямку слайда, нова перешкода, лід на блоці.
+        /// Мутація лишається, якщо дошка розв'язна, без миттєвих виходів і оптимум НЕ коротший.
+        /// Це набагато швидше, ніж перегенеровувати дошку з нуля.
+        /// </summary>
+        private static int HillClimbMoves(
+            LevelData level,
+            GenerationSettings settings,
+            System.Random rng,
+            ref SolverResult solver,
+            int targetMoves,
+            int bfsStates,
+            GenerationProgress onProgress,
+            System.Diagnostics.Stopwatch sw,
+            float deadlineSeconds,
+            out bool cancelled)
+        {
+            cancelled = false;
+            if (level?.pieces == null || rng == null || !solver.isSolvable) return 0;
+
+            int W = level.gridWidth;
+            int H = level.gridHeight;
+            int startMoves = solver.optimalMoves;
+            int steps = 0;
+            int improved = 0;
+
+            var gates = new List<(Vector2Int pos, BlockColorType color)>();
+            for (int y = 0; y < H; y++)
+            {
+                for (int x = 0; x < W; x++)
+                {
+                    CellData cell = level.GetCell(x, y);
+                    if (cell.cellType == CellType.ExitGate || cell.cellType == CellType.HalfExitGate)
+                        gates.Add((new Vector2Int(x, y), cell.gateColorType));
+                }
+            }
+
+            int DistToGate(LegoPieceData piece, Vector2Int origin, List<Vector2Int> offsets)
+            {
+                int best = int.MaxValue;
+                for (int g = 0; g < gates.Count; g++)
+                {
+                    if (gates[g].color != BlockColorType.Universal && gates[g].color != piece.colorType) continue;
+                    for (int k = 0; k < offsets.Count; k++)
+                    {
+                        Vector2Int c = origin + offsets[k];
+                        int d = Math.Abs(c.x - gates[g].pos.x) + Math.Abs(c.y - gates[g].pos.y);
+                        if (d < best) best = d;
+                    }
+                }
+                return best;
+            }
+
+            bool NextToGate(Vector2Int pos)
+            {
+                Vector2Int[] n4 = { pos + Vector2Int.up, pos + Vector2Int.down, pos + Vector2Int.left, pos + Vector2Int.right };
+                for (int n = 0; n < n4.Length; n++)
+                {
+                    if (!level.IsInsideGrid(n4[n].x, n4[n].y)) continue;
+                    CellType t = level.GetCell(n4[n].x, n4[n].y).cellType;
+                    if (t == CellType.ExitGate || t == CellType.HalfExitGate) return true;
+                }
+                return false;
+            }
+
+            HashSet<Vector2Int> Occupied(int exceptIndex)
+            {
+                var set = new HashSet<Vector2Int>();
+                for (int j = 0; j < level.pieces.Count; j++)
+                {
+                    if (j == exceptIndex) continue;
+                    var o = level.pieces[j];
+                    if (o?.shape == null) continue;
+                    var oo = o.GetOrientedOffsets();
+                    for (int k = 0; k < oo.Count; k++)
+                        set.Add(o.originPosition + oo[k]);
+                }
+                return set;
+            }
+
+            var restrictionOptions = new List<MoveRestriction>();
+            if (settings == null || settings.allowFreeMove) restrictionOptions.Add(MoveRestriction.Free);
+            if (settings == null || settings.allowHorizontalOnly) restrictionOptions.Add(MoveRestriction.HorizontalOnly);
+            if (settings == null || settings.allowVerticalOnly) restrictionOptions.Add(MoveRestriction.VerticalOnly);
+            int maxFreeze = settings != null ? Mathf.Clamp(settings.maxFreezeCount > 0 ? settings.maxFreezeCount : 3, 1, 5) : 3;
+            bool canFreeze = settings != null && settings.allowFrozenPieces;
+
+            var movable = new List<int>();
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                if (level.pieces[i] != null && level.pieces[i].shape != null && !level.pieces[i].isMovableBarrier)
+                    movable.Add(i);
+            }
+            if (movable.Count == 0) return 0;
+
+            int noGainStreak = 0;
+            while (solver.optimalMoves < targetMoves && noGainStreak < 30 && sw.Elapsed.TotalSeconds < deadlineSeconds)
+            {
+                if (onProgress != null && onProgress(
+                        Mathf.Clamp01(0.5f + 0.4f * solver.optimalMoves / Mathf.Max(1, targetMoves)),
+                        $"Підйом {solver.optimalMoves}/{targetMoves} ходів (крок {steps})…"))
+                {
+                    cancelled = true;
+                    break;
+                }
+
+                steps++;
+                int kind = rng.Next(100);
+                Action revert = null;
+
+                if (kind < 50)
+                {
+                    int idx = movable[rng.Next(movable.Count)];
+                    var piece = level.pieces[idx];
+                    var offsets = piece.GetOrientedOffsets();
+                    Vector2Int original = piece.originPosition;
+                    var others = Occupied(idx);
+
+                    var spots = new List<Vector2Int>();
+                    for (int y = 1; y <= H - 2; y++)
+                    {
+                        for (int x = 1; x <= W - 2; x++)
+                        {
+                            Vector2Int origin = new Vector2Int(x, y);
+                            if (origin == original) continue;
+                            bool fits = true;
+                            for (int k = 0; k < offsets.Count && fits; k++)
+                            {
+                                Vector2Int c = origin + offsets[k];
+                                if (c.x < 1 || c.x > W - 2 || c.y < 1 || c.y > H - 2) { fits = false; break; }
+                                if (level.GetCell(c.x, c.y).cellType != CellType.Walkable) { fits = false; break; }
+                                if (others.Contains(c)) fits = false;
+                            }
+                            if (!fits) continue;
+                            if (gates.Count > 0 && DistToGate(piece, origin, offsets) < 3) continue;
+                            spots.Add(origin);
+                        }
+                    }
+                    if (spots.Count == 0) continue;
+
+                    piece.originPosition = spots[rng.Next(spots.Count)];
+                    revert = () => piece.originPosition = original;
+                }
+                else if (kind < 70)
+                {
+                    if (restrictionOptions.Count < 2) continue;
+                    int idx = movable[rng.Next(movable.Count)];
+                    var piece = level.pieces[idx];
+                    MoveRestriction original = piece.moveRestriction;
+                    MoveRestriction next = restrictionOptions[rng.Next(restrictionOptions.Count)];
+                    if (next == original) continue;
+                    piece.moveRestriction = next;
+                    revert = () => piece.moveRestriction = original;
+                }
+                else if (kind < 88 || !canFreeze)
+                {
+                    var occ = Occupied(-1);
+                    var spots = new List<Vector2Int>();
+                    for (int y = 1; y <= H - 2; y++)
+                    {
+                        for (int x = 1; x <= W - 2; x++)
+                        {
+                            Vector2Int pos = new Vector2Int(x, y);
+                            if (occ.Contains(pos)) continue;
+                            if (level.GetCell(x, y).cellType != CellType.Walkable) continue;
+                            if (NextToGate(pos)) continue;
+                            spots.Add(pos);
+                        }
+                    }
+                    if (spots.Count == 0) continue;
+                    Vector2Int target = spots[rng.Next(spots.Count)];
+                    level.SetCell(target.x, target.y, new CellData(target, CellType.Obstacle));
+                    revert = () => level.SetCell(target.x, target.y, new CellData(target, CellType.Walkable));
+                }
+                else
+                {
+                    int idx = movable[rng.Next(movable.Count)];
+                    var piece = level.pieces[idx];
+                    int original = piece.freezeCount;
+                    int next = rng.Next(0, maxFreeze + 1);
+                    if (next == original) continue;
+
+                    int unfrozenOthers = 0;
+                    for (int j = 0; j < level.pieces.Count; j++)
+                    {
+                        if (j == idx) continue;
+                        var o = level.pieces[j];
+                        if (o != null && !o.isMovableBarrier && o.freezeCount == 0) unfrozenOthers++;
+                    }
+                    if (next > 0 && unfrozenOthers < 1) continue;
+
+                    piece.freezeCount = next;
+                    revert = () => piece.freezeCount = original;
+                }
+
+                if (revert == null) continue;
+
+                if (CountImmediateExits(level) > 0)
+                {
+                    revert();
+                    continue;
+                }
+
+                SolverResult test = SolveLevelBFS(level, bfsStates, null);
+                if (test.isSolvable && test.optimalMoves > solver.optimalMoves)
+                {
+                    improved++;
+                    noGainStreak = 0;
+                    solver = test;
+                }
+                else
+                {
+                    revert();
+                    noGainStreak++;
+                }
+            }
+
+            Debug.Log($"LegoLevelGenerator: підйом {startMoves}→{solver.optimalMoves} ходів за {steps} кроків ({improved} покращень), ціль {targetMoves}.");
+            return solver.optimalMoves - startMoves;
+        }
+
+        private static int DistanceToMatchingGate(LevelData level, LegoPieceData piece, Vector2Int origin)
+        {
+            if (level == null || piece == null) return 0;
+            var offsets = piece.GetOrientedOffsets();
+            int best = int.MaxValue;
+            for (int y = 0; y < level.gridHeight; y++)
+            {
+                for (int x = 0; x < level.gridWidth; x++)
+                {
+                    CellData cell = level.GetCell(x, y);
+                    if (cell.cellType != CellType.ExitGate && cell.cellType != CellType.HalfExitGate) continue;
+                    if (cell.gateColorType != BlockColorType.Universal && cell.gateColorType != piece.colorType) continue;
+                    for (int k = 0; k < offsets.Count; k++)
+                    {
+                        Vector2Int c = origin + offsets[k];
+                        int d = Math.Abs(c.x - x) + Math.Abs(c.y - y);
+                        if (d < best) best = d;
+                    }
+                }
+            }
+            return best == int.MaxValue ? 0 : best;
+        }
+
+        /// <summary>
+        /// Дотягує оптимум до цілі: черга льоду (один блок рухається, решта — стіни) і перенос
+        /// найближчого до своїх воріт блока далі. Кожен крок лишається лише якщо ходів стало більше.
+        /// </summary>
+        private static int StretchTowardTarget(
+            LevelData level,
+            GenerationSettings settings,
+            System.Random rng,
+            ref SolverResult solver,
+            int targetMoves,
+            int bfsStates,
+            GenerationProgress onProgress,
+            System.Diagnostics.Stopwatch sw,
+            float deadlineSeconds)
+        {
+            if (level?.pieces == null || !solver.isSolvable) return 0;
+            int before = solver.optimalMoves;
+            int states = Mathf.Clamp(bfsStates, 20000, 80000);
+
+            if (settings != null && settings.allowFrozenPieces && level.pieces.Count >= 4)
+            {
+                var saved = new int[level.pieces.Count];
+                var order = new List<int>();
+                for (int i = 0; i < level.pieces.Count; i++)
+                {
+                    saved[i] = level.pieces[i] != null ? level.pieces[i].freezeCount : 0;
+                    if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier && level.pieces[i].shape != null)
+                        order.Add(i);
+                }
+
+                for (int a = 0; a < order.Count; a++)
+                {
+                    for (int b = a + 1; b < order.Count; b++)
+                    {
+                        int da = DistanceToMatchingGate(level, level.pieces[order[a]], level.pieces[order[a]].originPosition);
+                        int db = DistanceToMatchingGate(level, level.pieces[order[b]], level.pieces[order[b]].originPosition);
+                        if (db < da)
+                        {
+                            int tmp = order[a];
+                            order[a] = order[b];
+                            order[b] = tmp;
+                        }
+                    }
+                }
+
+                int cap = Mathf.Max(1, order.Count - 2);
+                for (int k = 0; k < order.Count; k++)
+                    level.pieces[order[k]].freezeCount = k == 0 ? 0 : Mathf.Min(k, cap);
+
+                SolverResult iced = SolveLevelBFS(level, states, null);
+                if (iced.isSolvable && iced.optimalMoves >= solver.optimalMoves && CountImmediateExits(level) == 0)
+                {
+                    solver = iced;
+                    Debug.Log($"LegoLevelGenerator: черга льоду → {solver.optimalMoves} ходів (ціль {targetMoves}).");
+                }
+                else
+                {
+                    for (int i = 0; i < level.pieces.Count; i++)
+                    {
+                        if (level.pieces[i] != null)
+                            level.pieces[i].freezeCount = saved[i];
+                    }
+                }
+            }
+
+            int guard = 0;
+            while (solver.optimalMoves < targetMoves && guard < 18)
+            {
+                guard++;
+                if (sw != null && sw.Elapsed.TotalSeconds >= deadlineSeconds) break;
+                if (onProgress != null && onProgress(
+                        Mathf.Clamp01(0.45f + 0.4f * solver.optimalMoves / Mathf.Max(1f, targetMoves)),
+                        $"Дотягування {solver.optimalMoves}/{targetMoves}…"))
+                    break;
+
+                int idx = -1;
+                int bestD = int.MaxValue;
+                for (int i = 0; i < level.pieces.Count; i++)
+                {
+                    var p = level.pieces[i];
+                    if (p == null || p.shape == null || p.isMovableBarrier) continue;
+                    int d = DistanceToMatchingGate(level, p, p.originPosition);
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        idx = i;
+                    }
+                }
+                if (idx < 0 || bestD >= 7) break;
+
+                var piece = level.pieces[idx];
+                var offsets = piece.GetOrientedOffsets();
+                Vector2Int original = piece.originPosition;
+                var blocked = new HashSet<Vector2Int>();
+                for (int j = 0; j < level.pieces.Count; j++)
+                {
+                    if (j == idx || level.pieces[j]?.shape == null) continue;
+                    var oo = level.pieces[j].GetOrientedOffsets();
+                    for (int k = 0; k < oo.Count; k++)
+                        blocked.Add(level.pieces[j].originPosition + oo[k]);
+                }
+
+                var spots = new List<Vector2Int>();
+                var spotDist = new List<int>();
+                int W = level.gridWidth;
+                int H = level.gridHeight;
+                for (int y = 1; y <= H - 2; y++)
+                {
+                    for (int x = 1; x <= W - 2; x++)
+                    {
+                        Vector2Int origin = new Vector2Int(x, y);
+                        bool fits = true;
+                        for (int k = 0; k < offsets.Count && fits; k++)
+                        {
+                            Vector2Int c = origin + offsets[k];
+                            if (c.x < 1 || c.x > W - 2 || c.y < 1 || c.y > H - 2) { fits = false; break; }
+                            if (level.GetCell(c.x, c.y).cellType != CellType.Walkable) { fits = false; break; }
+                            if (blocked.Contains(c)) fits = false;
+                        }
+                        if (!fits) continue;
+                        int d = DistanceToMatchingGate(level, piece, origin);
+                        if (d < bestD + 2) continue;
+                        spots.Add(origin);
+                        spotDist.Add(d);
+                    }
+                }
+                if (spots.Count == 0) break;
+
+                for (int a = 0; a < spots.Count; a++)
+                {
+                    for (int b = a + 1; b < spots.Count; b++)
+                    {
+                        if (spotDist[b] > spotDist[a])
+                        {
+                            int td = spotDist[a];
+                            spotDist[a] = spotDist[b];
+                            spotDist[b] = td;
+                            Vector2Int tp = spots[a];
+                            spots[a] = spots[b];
+                            spots[b] = tp;
+                        }
+                    }
+                }
+
+                bool moved = false;
+                int tries = Mathf.Min(5, spots.Count);
+                for (int t = 0; t < tries; t++)
+                {
+                    piece.originPosition = spots[t];
+                    if (CountImmediateExits(level) > 0)
+                    {
+                        piece.originPosition = original;
+                        continue;
+                    }
+                    SolverResult test = SolveLevelBFS(level, states, null);
+                    if (test.isSolvable && test.optimalMoves > solver.optimalMoves)
+                    {
+                        solver = test;
+                        moved = true;
+                        break;
+                    }
+                    piece.originPosition = original;
+                }
+                if (!moved) break;
+            }
+
+            Debug.Log($"LegoLevelGenerator: дотягування {before}→{solver.optimalMoves} ходів (ціль {targetMoves}).");
+            return solver.optimalMoves - before;
+        }
+
+        /// <summary>
+        /// Рівень справді складний, коли оптимум близький до цілі, блоки не стоять біля своїх воріт,
+        /// порожнечі мало і ніхто не виходить з першого кадру.
+        /// </summary>
+        private static bool IsReallyHard(LevelData level, SolverResult solver, int targetMoves, out string report)
+        {
+            int need = Mathf.Max(2, Mathf.RoundToInt(targetMoves * 0.9f));
+            int pieces = level?.pieces != null ? level.pieces.Count : 0;
+            int near = level != null ? CountPiecesNearMatchingGate(level, 2) : 0;
+            int nearLimit = Mathf.Max(1, pieces / 5);
+            CountOpenInnerCells(level, out int open, out int inner);
+            float openRatio = inner > 0 ? open / (float)inner : 0f;
+            int immediate = level != null ? CountImmediateExits(level) : 0;
+
+            bool movesOk = solver.isSolvable && solver.optimalMoves >= need;
+            bool nearOk = near <= nearLimit;
+            bool openOk = inner == 0 || openRatio <= 0.40f;
+            bool exitOk = immediate == 0;
+            // Розкладку (ворота, пустоти) вимагаємо лише на високій цілі. Мала ціль — це короткий рівень.
+            bool layoutOk = targetMoves < 20 || (nearOk && openOk && exitOk);
+            report = $"перевірка: ходи {solver.optimalMoves}/{need} {(movesOk ? "ок" : "МАЛО")}, " +
+                     $"біля воріт {near} (ліміт {nearLimit}) {(nearOk ? "ок" : "БАГАТО")}, " +
+                     $"пусто {(int)(openRatio * 100f)}% {(openOk ? "ок" : "БАГАТО")}, " +
+                     $"миттєвий вихід {immediate} {(exitOk ? "ок" : "Є")}";
+            return movesOk && layoutOk;
+        }
+
+        private static void CountOpenInnerCells(LevelData level, out int open, out int inner)
+        {
+            open = 0;
+            inner = 0;
+            if (level == null) return;
+
+            var occupied = new HashSet<Vector2Int>();
+            if (level.pieces != null)
+            {
+                for (int i = 0; i < level.pieces.Count; i++)
+                {
+                    var p = level.pieces[i];
+                    if (p?.shape == null) continue;
+                    var offs = p.GetOrientedOffsets();
+                    for (int o = 0; o < offs.Count; o++)
+                        occupied.Add(p.originPosition + offs[o]);
+                }
+            }
+
+            for (int y = 1; y <= level.gridHeight - 2; y++)
+            {
+                for (int x = 1; x <= level.gridWidth - 2; x++)
+                {
+                    if (level.GetCell(x, y).cellType != CellType.Walkable) continue;
+                    inner++;
+                    if (!occupied.Contains(new Vector2Int(x, y))) open++;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Блоки, що стоять упритул до воріт свого кольору, переносить далеко від них (мінімум minDist клітинок).
+        /// Кожен перенос перевіряється BFS: дошка лишається розв'язною і розв'язок не коротшає.
+        /// </summary>
+        private static int PushPiecesAwayFromGates(
+            LevelData level,
+            System.Random rng,
+            ref SolverResult solver,
+            int bfsStates,
+            int nearRadius,
+            int minDist,
+            int maxBfs,
+            System.Diagnostics.Stopwatch sw,
+            float deadlineSeconds)
+        {
+            if (level?.pieces == null || !solver.isSolvable) return 0;
+
+            var gates = new List<(Vector2Int pos, BlockColorType color)>();
+            for (int y = 0; y < level.gridHeight; y++)
+            {
+                for (int x = 0; x < level.gridWidth; x++)
+                {
+                    CellData cell = level.GetCell(x, y);
+                    if (cell.cellType == CellType.ExitGate || cell.cellType == CellType.HalfExitGate)
+                        gates.Add((new Vector2Int(x, y), cell.gateColorType));
+                }
+            }
+            if (gates.Count == 0) return 0;
+
+            int DistToGate(LegoPieceData piece, Vector2Int origin, List<Vector2Int> offsets)
+            {
+                int best = int.MaxValue;
+                for (int g = 0; g < gates.Count; g++)
+                {
+                    if (gates[g].color != BlockColorType.Universal && gates[g].color != piece.colorType) continue;
+                    for (int k = 0; k < offsets.Count; k++)
+                    {
+                        Vector2Int c = origin + offsets[k];
+                        int d = Math.Abs(c.x - gates[g].pos.x) + Math.Abs(c.y - gates[g].pos.y);
+                        if (d < best) best = d;
+                    }
+                }
+                return best;
+            }
+
+            var order = new List<int>();
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                var p = level.pieces[i];
+                if (p == null || p.shape == null || p.isMovableBarrier) continue;
+                if (DistToGate(p, p.originPosition, p.GetOrientedOffsets()) <= nearRadius)
+                    order.Add(i);
+            }
+            if (order.Count == 0) return 0;
+            if (rng != null) ShuffleList(order, rng);
+
+            int W = level.gridWidth;
+            int H = level.gridHeight;
+            int pushed = 0;
+            int bfsCalls = 0;
+
+            for (int oi = 0; oi < order.Count; oi++)
+            {
+                if (bfsCalls >= maxBfs) break;
+                if (sw != null && sw.Elapsed.TotalSeconds >= deadlineSeconds) break;
+
+                var piece = level.pieces[order[oi]];
+                var offsets = piece.GetOrientedOffsets();
+                Vector2Int original = piece.originPosition;
+
+                var othersOccupied = new HashSet<Vector2Int>();
+                for (int j = 0; j < level.pieces.Count; j++)
+                {
+                    if (j == order[oi]) continue;
+                    var o = level.pieces[j];
+                    if (o?.shape == null) continue;
+                    var oo = o.GetOrientedOffsets();
+                    for (int k = 0; k < oo.Count; k++)
+                        othersOccupied.Add(o.originPosition + oo[k]);
+                }
+
+                var spots = new List<Vector2Int>();
+                for (int y = 1; y <= H - 2; y++)
+                {
+                    for (int x = 1; x <= W - 2; x++)
+                    {
+                        Vector2Int origin = new Vector2Int(x, y);
+                        bool fits = true;
+                        for (int k = 0; k < offsets.Count && fits; k++)
+                        {
+                            Vector2Int c = origin + offsets[k];
+                            if (c.x < 1 || c.x > W - 2 || c.y < 1 || c.y > H - 2) { fits = false; break; }
+                            if (level.GetCell(c.x, c.y).cellType != CellType.Walkable) { fits = false; break; }
+                            if (othersOccupied.Contains(c)) fits = false;
+                        }
+                        if (!fits) continue;
+                        if (DistToGate(piece, origin, offsets) < minDist) continue;
+                        spots.Add(origin);
+                    }
+                }
+                if (spots.Count == 0) continue;
+                if (rng != null) ShuffleList(spots, rng);
+
+                int tries = Mathf.Min(4, spots.Count);
+                for (int t = 0; t < tries && bfsCalls < maxBfs; t++)
+                {
+                    piece.originPosition = spots[t];
+                    if (CountImmediateExits(level) > 0)
+                    {
+                        piece.originPosition = original;
+                        continue;
+                    }
+
+                    SolverResult test = SolveLevelBFS(level, bfsStates, null);
+                    bfsCalls++;
+                    if (test.isSolvable && test.optimalMoves >= solver.optimalMoves)
+                    {
+                        solver = test;
+                        pushed++;
+                        break;
+                    }
+
+                    piece.originPosition = original;
+                }
+            }
+
+            if (pushed > 0)
+                Debug.Log($"LegoLevelGenerator: відсунуто від воріт {pushed} блоків, ходів {solver.optimalMoves}.");
+            return pushed;
+        }
+
+        /// <summary>
+        /// Власна складність: закриває порожні клітинки перешкодами, доки лишається не більше
+        /// keepEmptyRatio від внутрішнього поля. Кожна перешкода перевіряється BFS:
+        /// дошка лишається розв'язною і не падає нижче minMoves (або нижче поточного розв'язку, якщо він і так менший).
+        /// </summary>
+        private static int FillOpenCellsForCustom(
+            LevelData level,
+            System.Random rng,
+            ref SolverResult solver,
+            int bfsStates,
+            int minMoves,
+            float keepEmptyRatio,
+            System.Diagnostics.Stopwatch sw,
+            float deadlineSeconds)
+        {
+            if (level?.pieces == null || !solver.isSolvable) return 0;
+
+            var occupied = new HashSet<Vector2Int>();
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                var p = level.pieces[i];
+                if (p?.shape == null) continue;
+                var offs = p.GetOrientedOffsets();
+                for (int o = 0; o < offs.Count; o++)
+                    occupied.Add(p.originPosition + offs[o]);
+            }
+
+            int W = level.gridWidth;
+            int H = level.gridHeight;
+            int innerWalkable = 0;
+            var candidates = new List<Vector2Int>();
+            for (int y = 1; y <= H - 2; y++)
+            {
+                for (int x = 1; x <= W - 2; x++)
+                {
+                    Vector2Int pos = new Vector2Int(x, y);
+                    if (level.GetCell(x, y).cellType != CellType.Walkable) continue;
+                    innerWalkable++;
+                    if (occupied.Contains(pos)) continue;
+
+                    // Перед воротами лишаємо вільний коридор.
+                    bool nearGate = false;
+                    Vector2Int[] n4 =
+                    {
+                        pos + Vector2Int.up, pos + Vector2Int.down,
+                        pos + Vector2Int.left, pos + Vector2Int.right
+                    };
+                    for (int n = 0; n < n4.Length && !nearGate; n++)
+                    {
+                        if (!level.IsInsideGrid(n4[n].x, n4[n].y)) continue;
+                        CellType t = level.GetCell(n4[n].x, n4[n].y).cellType;
+                        if (t == CellType.ExitGate || t == CellType.HalfExitGate)
+                            nearGate = true;
+                    }
+                    if (!nearGate) candidates.Add(pos);
+                }
+            }
+
+            int emptyNow = candidates.Count + CountOpenNearGate(level, occupied);
+            int allowedEmpty = Mathf.RoundToInt(innerWalkable * keepEmptyRatio);
+            int needRemove = emptyNow - allowedEmpty;
+            if (needRemove <= 0 || candidates.Count == 0) return 0;
+
+            if (rng != null) ShuffleList(candidates, rng);
+
+            int removed = 0;
+            int floorMoves = Mathf.Min(solver.optimalMoves, minMoves);
+
+            // Пачками: ставимо batch перешкод одним BFS, при невдачі ділимо пачку навпіл.
+            int idx = 0;
+            int batch = Mathf.Max(1, needRemove);
+            int bfsCalls = 0;
+            while (idx < candidates.Count && removed < needRemove && bfsCalls < 40)
+            {
+                if (sw != null && sw.Elapsed.TotalSeconds >= deadlineSeconds) break;
+
+                int take = Mathf.Min(batch, Mathf.Min(needRemove - removed, candidates.Count - idx));
+                var placed = new List<Vector2Int>(take);
+                for (int k = 0; k < take; k++)
+                {
+                    Vector2Int pos = candidates[idx + k];
+                    if (level.GetCell(pos.x, pos.y).cellType != CellType.Walkable) continue;
+                    level.SetCell(pos.x, pos.y, new CellData(pos, CellType.Obstacle));
+                    placed.Add(pos);
+                }
+
+                if (placed.Count == 0) { idx += take; continue; }
+
+                SolverResult test = SolveLevelBFS(level, bfsStates, null);
+                bfsCalls++;
+                if (test.isSolvable && test.optimalMoves >= floorMoves)
+                {
+                    solver = test;
+                    removed += placed.Count;
+                    idx += take;
+                }
+                else
+                {
+                    for (int k = 0; k < placed.Count; k++)
+                        level.SetCell(placed[k].x, placed[k].y, new CellData(placed[k], CellType.Walkable));
+
+                    if (take <= 1) idx += 1;
+                    else batch = Mathf.Max(1, take / 2);
+                }
+            }
+
+            if (removed > 0)
+                Debug.Log($"LegoLevelGenerator: заповнено порожні клітинки — +{removed} перешкод, ходів {solver.optimalMoves}.");
+            return removed;
+        }
+
+        /// <summary>Порожні внутрішні клітинки біля воріт (їх не чіпаємо, але вони теж «пустоти»).</summary>
+        private static int CountOpenNearGate(LevelData level, HashSet<Vector2Int> occupied)
+        {
+            int count = 0;
+            for (int y = 1; y <= level.gridHeight - 2; y++)
+            {
+                for (int x = 1; x <= level.gridWidth - 2; x++)
+                {
+                    Vector2Int pos = new Vector2Int(x, y);
+                    if (occupied.Contains(pos)) continue;
+                    if (level.GetCell(x, y).cellType != CellType.Walkable) continue;
+                    bool nearGate = false;
+                    Vector2Int[] n4 =
+                    {
+                        pos + Vector2Int.up, pos + Vector2Int.down,
+                        pos + Vector2Int.left, pos + Vector2Int.right
+                    };
+                    for (int n = 0; n < n4.Length && !nearGate; n++)
+                    {
+                        if (!level.IsInsideGrid(n4[n].x, n4[n].y)) continue;
+                        CellType t = level.GetCell(n4[n].x, n4[n].y).cellType;
+                        if (t == CellType.ExitGate || t == CellType.HalfExitGate)
+                            nearGate = true;
+                    }
+                    if (nearGate) count++;
+                }
+            }
+            return count;
+        }
+
         private static GenerationResult CommitLevelWithOptionalDoubles(
             LevelData level,
             GenerationSettings settings,
@@ -1532,9 +2576,38 @@ namespace LegoPuzzle.Editor
             bool TimeLeft(float needSeconds = 3f) =>
                 !hasTimeLimit || sw.Elapsed.TotalSeconds + needSeconds < timeBudgetSeconds;
 
+            if (settings != null && (settings.allowFrozenPieces || settings.allowFrozenGates) && TimeLeft(4f))
+            {
+                // Лід, який уже поставив підйом, не перекидаємо випадково — він і дав довжину.
+                bool preFrozen = HasAnyPieceFreeze(level);
+                if (!preFrozen)
+                    ApplyFrozenPieces(level, settings, rng);
+                ApplyFrozenGates(level, settings, rng);
+                SolverResult iced = SolveLevelBFS(level, 100000, null);
+                if (iced.isSolvable && iced.optimalMoves >= currentSolver.optimalMoves)
+                {
+                    currentSolver = iced;
+                    Debug.Log($"LegoLevelGenerator: лід і крижані ворота, розв'язок {iced.optimalMoves} ходів.");
+                }
+                else
+                {
+                    if (!preFrozen && level.pieces != null)
+                    {
+                        for (int i = 0; i < level.pieces.Count; i++)
+                        {
+                            if (level.pieces[i] != null)
+                                level.pieces[i].freezeCount = 0;
+                        }
+                    }
+                    ClearAllGateFreeze(level);
+                    Debug.LogWarning("LegoLevelGenerator: крижані ворота ламали розв'язок — прибрано.");
+                }
+            }
+
             if (settings != null && settings.allowDoubleBlocks && TimeLeft(4f))
             {
-                if (TryApplySolvableDoubleBlocks(level, settings, rng, targetGateOrigins, currentSolver, out SolverResult withDoubles))
+                if (TryApplySolvableDoubleBlocks(level, settings, rng, targetGateOrigins, currentSolver, out SolverResult withDoubles)
+                    && withDoubles.isSolvable && withDoubles.optimalMoves >= currentSolver.optimalMoves)
                 {
                     currentSolver = withDoubles;
                     if (HasAnyDoubleBlock(level))
@@ -1551,7 +2624,8 @@ namespace LegoPuzzle.Editor
             {
                 int asked = settings.movableBarrierCount;
                 settings.movableBarrierCount = Mathf.Clamp(asked <= 0 ? 1 : asked, 1, 2);
-                if (TryApplyMovableBarriers(level, settings, rng, currentSolver, out SolverResult withBarriers))
+                if (TryApplyMovableBarriers(level, settings, rng, currentSolver, out SolverResult withBarriers)
+                    && withBarriers.isSolvable && withBarriers.optimalMoves >= currentSolver.optimalMoves)
                 {
                     currentSolver = withBarriers;
                     if (HasAnyMovableBarrier(level))
@@ -1565,8 +2639,94 @@ namespace LegoPuzzle.Editor
                 settings.movableBarrierCount = asked;
             }
 
+            if (settings != null && settings.allowMysteryBlocks && TimeLeft(2f))
+            {
+                if (TryApplyMysteryBlocks(level, settings, rng))
+                {
+                    if (HasAnyMysteryBlock(level))
+                        Debug.Log($"LegoLevelGenerator: додано невідомі блоки (❓ ×{CountMysteryBlocks(level)}).");
+                }
+                else
+                {
+                    ClearMysteryBlocks(level);
+                    Debug.LogWarning("LegoLevelGenerator: не вдалося додати невідомі блоки — залишено рівень без них.");
+                }
+            }
+
             result.solverResult = currentSolver;
             return result;
+        }
+
+        private static bool HasAnyMysteryBlock(LevelData level)
+        {
+            if (level?.pieces == null) return false;
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                if (level.pieces[i] != null && level.pieces[i].isMysteryBlock)
+                    return true;
+            }
+            return false;
+        }
+
+        private static int CountMysteryBlocks(LevelData level)
+        {
+            int count = 0;
+            if (level?.pieces == null) return 0;
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                if (level.pieces[i] != null && level.pieces[i].isMysteryBlock)
+                    count++;
+            }
+            return count;
+        }
+
+        private static void ClearMysteryBlocks(LevelData level)
+        {
+            if (level?.pieces == null) return;
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                if (level.pieces[i] != null)
+                    level.pieces[i].isMysteryBlock = false;
+            }
+        }
+
+        /// <summary>
+        /// Marks existing win-required pieces as mystery (visual only). colorType stays as the hidden gate tag.
+        /// Does not change solvability, so no BFS re-check is required.
+        /// </summary>
+        private static bool TryApplyMysteryBlocks(LevelData level, GenerationSettings settings, System.Random rng)
+        {
+            if (level == null || settings == null || !settings.allowMysteryBlocks || level.pieces == null)
+                return false;
+
+            ClearMysteryBlocks(level);
+
+            List<int> candidates = new List<int>();
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                var piece = level.pieces[i];
+                if (piece == null || piece.isMovableBarrier) continue;
+                if (!piece.isRequiredForWin) continue;
+                candidates.Add(i);
+            }
+
+            if (candidates.Count == 0) return false;
+
+            if (rng != null)
+                ShuffleList(candidates, rng);
+
+            int desired = settings.mysteryBlockCount > 0 ? settings.mysteryBlockCount : 1;
+            desired = Mathf.Clamp(desired, 1, candidates.Count);
+
+            for (int i = 0; i < desired; i++)
+            {
+                var piece = level.pieces[candidates[i]];
+                if (piece == null) continue;
+                piece.isMysteryBlock = true;
+                piece.isDoubleBlock = false; // mutually exclusive with double layer
+            }
+
+            return HasAnyMysteryBlock(level);
         }
 
         private static bool HasAnyMovableBarrier(LevelData level)
@@ -1957,17 +3117,17 @@ namespace LegoPuzzle.Editor
 
             int desired = Mathf.Clamp(settings.doubleBlockCount > 0 ? settings.doubleBlockCount : 1, 1, level.pieces.Count);
 
-            // Build piece order: free-move first, then others. Include piece 0. Skip movable barriers.
+            // Build piece order: free-move first, then others. Skip movable barriers and mystery blocks.
             List<int> pieceOrder = new List<int>(level.pieces.Count);
             for (int i = 0; i < level.pieces.Count; i++)
             {
-                if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier
+                if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier && !level.pieces[i].isMysteryBlock
                     && level.pieces[i].moveRestriction == MoveRestriction.Free)
                     pieceOrder.Add(i);
             }
             for (int i = 0; i < level.pieces.Count; i++)
             {
-                if (level.pieces[i] == null || level.pieces[i].isMovableBarrier) continue;
+                if (level.pieces[i] == null || level.pieces[i].isMovableBarrier || level.pieces[i].isMysteryBlock) continue;
                 if (gateColors.Count > 0 && !gateColors.Contains(level.pieces[i].colorType))
                     continue;
                 if (!pieceOrder.Contains(i))
@@ -1975,7 +3135,8 @@ namespace LegoPuzzle.Editor
             }
             for (int i = 0; i < level.pieces.Count; i++)
             {
-                if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier && !pieceOrder.Contains(i))
+                if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier && !level.pieces[i].isMysteryBlock
+                    && !pieceOrder.Contains(i))
                     pieceOrder.Add(i);
             }
             if (rng != null)
@@ -1988,7 +3149,7 @@ namespace LegoPuzzle.Editor
                 {
                     int pieceIdx = pieceOrder[p];
                     var piece = level.pieces[pieceIdx];
-                    if (piece == null || piece.isMovableBarrier) continue;
+                    if (piece == null || piece.isMovableBarrier || piece.isMysteryBlock) continue;
 
                     for (int g = 0; g < innerPool.Count; g++)
                     {
@@ -2127,7 +3288,7 @@ namespace LegoPuzzle.Editor
             for (int i = 0; i < total; i++)
             {
                 var piece = level.pieces[i];
-                if (piece == null || piece.isMovableBarrier) continue;
+                if (piece == null || piece.isMovableBarrier || piece.isMysteryBlock) continue;
                 if (gateColors.Count > 0 && !gateColors.Contains(piece.colorType))
                     continue;
                 candidates.Add(i);
@@ -2135,7 +3296,8 @@ namespace LegoPuzzle.Editor
             if (candidates.Count == 0)
             {
                 for (int i = 0; i < total; i++)
-                    if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier) candidates.Add(i);
+                    if (level.pieces[i] != null && !level.pieces[i].isMovableBarrier && !level.pieces[i].isMysteryBlock)
+                        candidates.Add(i);
             }
             ShuffleList(candidates, rng);
 
@@ -3247,6 +4409,48 @@ namespace LegoPuzzle.Editor
             return count;
         }
 
+        /// <summary>
+        /// Скільки деталей стоять у радіусі radius (Manhattan) від воріт свого кольору.
+        /// Такі деталі видно як «вихід прямо тут» і рівень стає тривіальним.
+        /// </summary>
+        private static int CountPiecesNearMatchingGate(LevelData level, int radius)
+        {
+            if (level?.pieces == null) return 0;
+
+            var gates = new List<(Vector2Int pos, BlockColorType color)>();
+            for (int y = 0; y < level.gridHeight; y++)
+            {
+                for (int x = 0; x < level.gridWidth; x++)
+                {
+                    CellData cell = level.GetCell(x, y);
+                    if (cell.cellType == CellType.ExitGate || cell.cellType == CellType.HalfExitGate)
+                        gates.Add((new Vector2Int(x, y), cell.gateColorType));
+                }
+            }
+
+            int near = 0;
+            for (int i = 0; i < level.pieces.Count; i++)
+            {
+                var p = level.pieces[i];
+                if (p == null || p.isMovableBarrier) continue;
+
+                var offsets = p.GetOrientedOffsets();
+                bool isNear = false;
+                for (int g = 0; g < gates.Count && !isNear; g++)
+                {
+                    if (gates[g].color != BlockColorType.Universal && gates[g].color != p.colorType) continue;
+                    for (int k = 0; k < offsets.Count && !isNear; k++)
+                    {
+                        Vector2Int c = p.originPosition + offsets[k];
+                        int dist = Math.Abs(c.x - gates[g].pos.x) + Math.Abs(c.y - gates[g].pos.y);
+                        if (dist <= radius) isNear = true;
+                    }
+                }
+                if (isNear) near++;
+            }
+            return near;
+        }
+
         private static bool CanExitImmediately(LevelData level, LegoPieceData piece, Vector2Int origin, Vector2Int dir, Vector2Int[] origins = null, bool[] exited = null, BlockColorType? colorOverride = null, int destroyEvents = 0)
         {
             if (piece == null || piece.shape == null || piece.isMovableBarrier) return false;
@@ -4181,6 +5385,7 @@ namespace LegoPuzzle.Editor
             if (settings.allowFrozenGates) ease += 1;
             if (settings.allowDoubleBlocks) ease += 1;
             if (settings.allowMovableBarriers) ease += 1;
+            if (settings.allowMysteryBlocks) ease += 1;
 
             bool nightmare = settings.difficultyTier == DifficultyTier.Nightmare;
             bool brutal = settings.brutalFeel || nightmare;

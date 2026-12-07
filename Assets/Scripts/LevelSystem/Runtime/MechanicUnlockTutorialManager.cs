@@ -17,11 +17,13 @@ namespace LegoPuzzle.Runtime
         public const int DoubleLayerUnlockLevelIndex = 30;
         public const int MovableBarrierUnlockLevelIndex = 40;
         public const int FrozenGateUnlockLevelIndex = 50;
+        public const int MysteryBlockUnlockLevelIndex = 60;
         private const string PanelName = "MechanicUnlockTutorialPanel";
         private const string FrozenBrickResourcePath = "Sprites/translucent_ice_brick_four_studs";
         private const string DoubleLayerBrickResourcePath = "Sprites/glossy_blue_and_red_building_block";
         private const string MovableBarrierBrickResourcePath = "Sprites/wooden_movable_barrier_block";
         private const string FrozenGateBrickResourcePath = "Sprites/glossy_ice_play_button_bar";
+        private const string MysteryBrickResourcePath = "Sprites/glossy_black_mystery_brick";
         private const string FrozenBodyText =
             "Frozen blocks <color=#5CE1FF>can't move</color>. Clear other blocks to crack the ice — the number shows how many clears are left.";
         private const string DoubleLayerBodyText =
@@ -30,6 +32,8 @@ namespace LegoPuzzle.Runtime
             "Wooden barriers <color=#5CE1FF>never exit</color>. Slide them aside to clear a path — they aren't needed to win.";
         private const string FrozenGateBodyText =
             "Frozen gates <color=#5CE1FF>won't let blocks exit</color>. Clear other blocks to crack the ice — the number shows how many clears are left.";
+        private const string MysteryBlockBodyText =
+            "Mystery blocks hide their color. Guide them through the <color=#5CE1FF>matching gate</color> — or smash them with the hammer.";
 
         private enum MechanicKind
         {
@@ -38,7 +42,8 @@ namespace LegoPuzzle.Runtime
             Frozen,
             DoubleLayer,
             MovableBarrier,
-            FrozenGate
+            FrozenGate,
+            MysteryBlock
         }
 
         [Header("References")]
@@ -71,6 +76,7 @@ namespace LegoPuzzle.Runtime
         private static Sprite cachedDoubleLayerBrickSprite;
         private static Sprite cachedMovableBarrierBrickSprite;
         private static Sprite cachedFrozenGateBrickSprite;
+        private static Sprite cachedMysteryBrickSprite;
 
         public static bool IsMechanicTutorialActive { get; private set; }
 
@@ -126,6 +132,8 @@ namespace LegoPuzzle.Runtime
                 kind = MechanicKind.MovableBarrier;
             else if (levelIndex == FrozenGateUnlockLevelIndex && !WasShown(MechanicKind.FrozenGate))
                 kind = MechanicKind.FrozenGate;
+            else if (levelIndex == MysteryBlockUnlockLevelIndex && !WasShown(MechanicKind.MysteryBlock))
+                kind = MechanicKind.MysteryBlock;
 
             if (kind == MechanicKind.None) return;
 
@@ -233,7 +241,7 @@ namespace LegoPuzzle.Runtime
             pausedTimeScale = false;
         }
 
-        #region Content swap (levels 20 / 30 / 40 / 50)
+        #region Content swap (levels 20 / 30 / 40 / 50 / 60)
 
         private void ApplyContentForKind(MechanicKind kind)
         {
@@ -262,6 +270,10 @@ namespace LegoPuzzle.Runtime
                 case MechanicKind.FrozenGate:
                     sprite = GetFrozenGateBrickSprite();
                     body = FrozenGateBodyText;
+                    break;
+                case MechanicKind.MysteryBlock:
+                    sprite = GetMysteryBrickSprite();
+                    body = MysteryBlockBodyText;
                     break;
             }
 
@@ -356,6 +368,21 @@ namespace LegoPuzzle.Runtime
                 out cachedFrozenGateBrickSprite);
         }
 
+        private static Sprite GetMysteryBrickSprite()
+        {
+            if (cachedMysteryBrickSprite != null)
+                return cachedMysteryBrickSprite;
+
+            cachedMysteryBrickSprite = Resources.Load<Sprite>(MysteryBrickResourcePath);
+            if (cachedMysteryBrickSprite != null)
+                return cachedMysteryBrickSprite;
+
+            return FindSpriteByNameHint(
+                "Glossy Black Mystery Brick",
+                "glossy_black_mystery",
+                out cachedMysteryBrickSprite);
+        }
+
         private static Sprite FindSpriteByNameHint(string hintA, string hintB, out Sprite cache)
         {
             cache = null;
@@ -390,6 +417,7 @@ namespace LegoPuzzle.Runtime
                     MechanicKind.DoubleLayer => SaveDataService.Instance.Data.mechanicUnlockTutorialDoubleLayerShown,
                     MechanicKind.MovableBarrier => SaveDataService.Instance.Data.mechanicUnlockTutorialMovableBarrierShown,
                     MechanicKind.FrozenGate => SaveDataService.Instance.Data.mechanicUnlockTutorialFrozenGateShown,
+                    MechanicKind.MysteryBlock => SaveDataService.Instance.Data.mechanicUnlockTutorialMysteryBlockShown,
                     _ => true
                 };
             }
@@ -401,6 +429,7 @@ namespace LegoPuzzle.Runtime
                 MechanicKind.DoubleLayer => PlayerPrefs.GetInt("LEGO_MechanicTutorial_DoubleLayer", 0) == 1,
                 MechanicKind.MovableBarrier => PlayerPrefs.GetInt("LEGO_MechanicTutorial_MovableBarrier", 0) == 1,
                 MechanicKind.FrozenGate => PlayerPrefs.GetInt("LEGO_MechanicTutorial_FrozenGate", 0) == 1,
+                MechanicKind.MysteryBlock => PlayerPrefs.GetInt("LEGO_MechanicTutorial_MysteryBlock", 0) == 1,
                 _ => true
             };
         }
@@ -426,6 +455,9 @@ namespace LegoPuzzle.Runtime
                     case MechanicKind.FrozenGate:
                         SaveDataService.Instance.Data.mechanicUnlockTutorialFrozenGateShown = true;
                         break;
+                    case MechanicKind.MysteryBlock:
+                        SaveDataService.Instance.Data.mechanicUnlockTutorialMysteryBlockShown = true;
+                        break;
                 }
                 SaveDataService.Instance.Save();
             }
@@ -446,6 +478,9 @@ namespace LegoPuzzle.Runtime
                     break;
                 case MechanicKind.FrozenGate:
                     PlayerPrefs.SetInt("LEGO_MechanicTutorial_FrozenGate", 1);
+                    break;
+                case MechanicKind.MysteryBlock:
+                    PlayerPrefs.SetInt("LEGO_MechanicTutorial_MysteryBlock", 1);
                     break;
             }
             PlayerPrefs.Save();

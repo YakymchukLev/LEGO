@@ -960,6 +960,12 @@ namespace LegoPuzzle.Runtime
             var lotto = FindAnyObjectByType<LottoButton>(FindObjectsInactive.Include);
             if (lotto != null) lotto.RefreshLockVisual();
 
+            var cubePass = FindAnyObjectByType<CubePassButton>(FindObjectsInactive.Include);
+            if (cubePass != null) cubePass.RefreshLockVisual();
+
+            var caseShop = FindAnyObjectByType<CaseShopButton>(FindObjectsInactive.Include);
+            if (caseShop != null) caseShop.RefreshLockVisual();
+
             var freeze = FindAnyObjectByType<TimeFreezeBooster>(FindObjectsInactive.Include);
             if (freeze != null) freeze.RefreshFromSaveData();
 

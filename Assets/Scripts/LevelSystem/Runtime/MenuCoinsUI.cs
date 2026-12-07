@@ -537,35 +537,27 @@ namespace LegoPuzzle.Runtime
 
         private Sprite GetCoinSprite()
         {
-            if (coinSprite != null) return coinSprite;
+            if (coinSprite != null && coinSprite.name.IndexOf("Golden LEGO-Style Coin", StringComparison.OrdinalIgnoreCase) >= 0)
+                return coinSprite;
 
-#if UNITY_EDITOR
-            // Try loading from 2D Game UI Kit atlas
-            var allAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath("Assets/300Mind/2D Game UI Kit/Sprites/UI-pack_Sprite_1.png");
-            if (allAssets != null)
+            Sprite loaded = Resources.Load<Sprite>("Sprites/Golden LEGO-Style Coin Icon");
+            if (loaded != null)
             {
-                foreach (var a in allAssets)
-                {
-                    if (a is Sprite s && (s.name == "UI-pack_Sprite_1_16" || s.name.IndexOf("coin", StringComparison.OrdinalIgnoreCase) >= 0))
-                    {
-                        coinSprite = s;
-                        return s;
-                    }
-                }
+                coinSprite = loaded;
+                return loaded;
             }
-#endif
 
-            // Search in loaded resources/scenes
             var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
             foreach (var s in sprites)
             {
-                if (s.name == "UI-pack_Sprite_1_16" || s.name.IndexOf("coin", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (s != null && s.name.IndexOf("Golden LEGO-Style Coin", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     coinSprite = s;
                     return s;
                 }
             }
 
+            if (coinSprite != null) return coinSprite;
             return null;
         }
 

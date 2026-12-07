@@ -15,12 +15,16 @@ namespace LegoPuzzle.Runtime
         public Vector2Int CurrentOrigin { get; private set; }
         public void SetCurrentOriginDirect(Vector2Int origin) => CurrentOrigin = origin;
         public bool IsExiting => isExiting;
+
+        /// <summary>Piece is mid-drag, snap, exit, or layer peel — board is not settled.</summary>
+        public bool IsSettling => isExiting || isSnapping || isPeelingDoubleLayer || isDragging;
         public int CurrentFreezeCount { get; private set; }
         public bool IsFrozen => CurrentFreezeCount > 0;
         /// <summary>True while the top layer of a double block is still present.</summary>
         public bool HasDoubleLayer { get; private set; }
         public bool IsPeelingDoubleLayer => isPeelingDoubleLayer;
         public bool IsMovableBarrier => PieceData != null && PieceData.isMovableBarrier;
+        public bool IsMysteryBlock => PieceData != null && PieceData.isMysteryBlock;
 
         [Header("Посилання")]
         [SerializeField] private GameObject modelInstance;
@@ -46,6 +50,14 @@ namespace LegoPuzzle.Runtime
         private bool usingRuntimePieceData = false;
         private readonly List<GameObject> doubleLayerWindows = new List<GameObject>();
         private readonly List<Renderer> hiddenOuterStudRenderers = new List<Renderer>();
+        private readonly List<TextMeshPro> mysteryMarkTexts = new List<TextMeshPro>();
+        private GameObject mysteryMarksRoot;
+        private static readonly Color MysteryBlockDisplayColor = new Color(0.05f, 0.05f, 0.06f, 1f);
+        // Base world TMP size before the requested −30% shrink.
+        private const float MysteryMarkBaseFontSize = 9.5f;
+        private const float MysteryMarkSizeScale = 0.7f; // −30%
+        private const string MysteryMarkFontName = "Player2FreeRegular-6ROG1 SDF";
+        private static TMP_FontAsset cachedMysteryMarkFont;
 
         private GameObject visualRoot;
         private GameObject shadowRoot;
@@ -109,7 +121,7 @@ namespace LegoPuzzle.Runtime
             cellSize = size;
             CurrentOrigin = data.originPosition;
             CurrentFreezeCount = data != null ? Mathf.Max(0, data.freezeCount) : 0;
-            HasDoubleLayer = data != null && data.isDoubleBlock && !data.isMovableBarrier;
+            HasDoubleLayer = data != null && data.isDoubleBlock && !data.isMovableBarrier && !data.isMysteryBlock;
             modelInstance = visualChild;
             currentOffsets = data.shape != null ? data.GetOrientedOffsets() : new List<Vector2Int> { Vector2Int.zero };
 
@@ -163,6 +175,7 @@ namespace LegoPuzzle.Runtime
             UpdateWorldPosition();
             SetupVisualModel(palette);
             SetupRestrictionIcon(palette);
+            SetupMysteryMarks();
             SetupCollider();
             SetupOutline();
             SetupShadow();
@@ -251,6 +264,9 @@ namespace LegoPuzzle.Runtime
 
         private Color GetDisplayColor()
         {
+            if (IsMysteryBlock)
+                return MysteryBlockDisplayColor;
+
             if (IsMovableBarrier)
                 return MovableBarrierFallbackColor;
 
@@ -263,6 +279,12 @@ namespace LegoPuzzle.Runtime
         private void ApplyPieceAppearance(GameObject target, Color color, BlockPalette palette)
         {
             if (target == null) return;
+
+            if (IsMysteryBlock)
+            {
+                ApplyColor(target, MysteryBlockDisplayColor);
+                return;
+            }
 
             if (IsMovableBarrier && palette != null && palette.obstacleTileMaterial != null)
             {
@@ -278,6 +300,125 @@ namespace LegoPuzzle.Runtime
             }
 
             ApplyColor(target, color);
+        }
+
+        private void SetupMysteryMarks()
+        {
+            ClearMysteryMarks();
+            if (!IsMysteryBlock || currentOffsets == null || currentOffsets.Count == 0) return;
+
+            mysteryMarksRoot = new GameObject("MysteryMarks");
+            Transform parentT = visualRoot != null ? visualRoot.transform : transform;
+            mysteryMarksRoot.transform.SetParent(parentT, false);
+            // Place in piece-local space so each cell mark sits on its stud center.
+            mysteryMarksRoot.transform.localPosition = visualRoot != null ? -visualCenter : Vector3.zero;
+            mysteryMarksRoot.transform.localRotation = Quaternion.identity;
+            mysteryMarksRoot.transform.localScale = Vector3.one;
+
+            float topY = EstimateMysteryMarkHeight();
+            float pitch = levelLoader != null ? levelLoader.CameraPitchAngle : 70f;
+            TMP_FontAsset font = GetMysteryMarkFont();
+
+            for (int i = 0; i < currentOffsets.Count; i++)
+            {
+                Vector2Int offset = currentOffsets[i];
+                GameObject markObj = new GameObject($"MysteryMark_{i}");
+                markObj.transform.SetParent(mysteryMarksRoot.transform, false);
+                markObj.transform.localPosition = new Vector3(offset.x * cellSize, topY, offset.y * cellSize);
+                // Face the board camera the same way freeze badges do.
+                markObj.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                markObj.transform.localScale = Vector3.one;
+
+                TextMeshPro tmp = markObj.AddComponent<TextMeshPro>();
+                if (font != null)
+                {
+                    tmp.font = font;
+                    if (font.material != null)
+                        tmp.fontSharedMaterial = font.material;
+                }
+                tmp.text = "?";
+                // −30% from the first mystery mark size (9.5 → 6.65).
+                tmp.fontSize = MysteryMarkBaseFontSize * MysteryMarkSizeScale * cellSize;
+                tmp.fontStyle = FontStyles.Normal;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.color = Color.white;
+                tmp.enableWordWrapping = false;
+                tmp.overflowMode = TextOverflowModes.Overflow;
+                tmp.sortingOrder = 40;
+                tmp.rectTransform.sizeDelta = new Vector2(cellSize, cellSize);
+
+                // Soft dark outline so "?" pops on glossy black studs.
+                tmp.outlineWidth = 0.12f;
+                tmp.outlineColor = new Color(0f, 0f, 0f, 0.85f);
+                tmp.ForceMeshUpdate();
+
+                mysteryMarkTexts.Add(tmp);
+            }
+        }
+
+        private float EstimateMysteryMarkHeight()
+        {
+            float fallback = Mathf.Max(0.28f, cellSize * 0.38f);
+            if (modelInstance == null) return fallback;
+
+            Bounds bounds = GetObjectRendererBounds(modelInstance);
+            if (bounds.size.sqrMagnitude < 0.0001f) return fallback;
+
+            // Convert world top of the mesh into mysteryMarksRoot local Y.
+            // mysteryMarksRoot is under visualRoot with localPos = -visualCenter,
+            // so piece-local Y of a world point is roughly worldY - transform.position.y.
+            float localTop = bounds.max.y - transform.position.y;
+            return localTop + 0.04f * cellSize;
+        }
+
+        private void ClearMysteryMarks()
+        {
+            mysteryMarkTexts.Clear();
+            if (mysteryMarksRoot != null)
+            {
+                if (Application.isPlaying) Destroy(mysteryMarksRoot);
+                else DestroyImmediate(mysteryMarksRoot);
+                mysteryMarksRoot = null;
+            }
+        }
+
+        private static TMP_FontAsset GetMysteryMarkFont()
+        {
+            if (cachedMysteryMarkFont != null) return cachedMysteryMarkFont;
+
+            // Prefer Resources (same pattern as rimouski / LevelLoader.GetGameFontAsset).
+            cachedMysteryMarkFont = Resources.Load<TMP_FontAsset>("Fonts/Player2FreeRegular-6ROG1 SDF");
+            if (cachedMysteryMarkFont != null) return cachedMysteryMarkFont;
+
+#if UNITY_EDITOR
+            cachedMysteryMarkFont = UnityEditor.AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+                "Assets/Fonts/Player2FreeRegular-6ROG1 SDF.asset");
+            if (cachedMysteryMarkFont != null) return cachedMysteryMarkFont;
+
+            cachedMysteryMarkFont = UnityEditor.AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+                "Assets/Resources/Fonts/Player2FreeRegular-6ROG1 SDF.asset");
+            if (cachedMysteryMarkFont != null) return cachedMysteryMarkFont;
+#endif
+
+            var fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+            if (fonts != null)
+            {
+                for (int i = 0; i < fonts.Length; i++)
+                {
+                    TMP_FontAsset f = fonts[i];
+                    if (f == null) continue;
+                    if (f.name == MysteryMarkFontName
+                        || f.name.IndexOf("Player2FreeRegular", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        cachedMysteryMarkFont = f;
+                        return f;
+                    }
+                }
+            }
+
+            Debug.LogWarning("[LegoPieceView] Mystery font 'Player2FreeRegular-6ROG1 SDF' not found — falling back.");
+            cachedMysteryMarkFont = BoosterBadgeUI.GetDefaultTMPFont();
+            return cachedMysteryMarkFont;
         }
 
         private void StripPhysicsAndScripts(GameObject root)
@@ -391,6 +532,7 @@ namespace LegoPuzzle.Runtime
                 if (r == restrictionIconRenderer) continue;
                 if (r.gameObject.name.StartsWith("DoubleLayer", System.StringComparison.Ordinal)) continue;
                 if (r.gameObject.name.StartsWith("Outline_", System.StringComparison.Ordinal)) continue;
+                if (r.gameObject.name.StartsWith("MysteryMark", System.StringComparison.Ordinal)) continue;
                 r.GetPropertyBlock(mpb);
                 mpb.SetColor("_Color", color);
                 mpb.SetColor("_BaseColor", color);
@@ -425,7 +567,8 @@ namespace LegoPuzzle.Runtime
 
         private void SetupRestrictionIcon(BlockPalette palette)
         {
-            if (IsFrozen || PieceData.moveRestriction == MoveRestriction.Free || PieceData.moveRestriction == MoveRestriction.Locked)
+            // Невідомий блок ховає і колір, і напрямок слайда: інакше стрілка видає розв'язок.
+            if (IsMysteryBlock || IsFrozen || PieceData.moveRestriction == MoveRestriction.Free || PieceData.moveRestriction == MoveRestriction.Locked)
             {
                 if (restrictionIconRenderer != null) restrictionIconRenderer.gameObject.SetActive(false);
                 return;
@@ -1047,6 +1190,10 @@ namespace LegoPuzzle.Runtime
                 else
                     StartCoroutine(PlayExitAnimation(exitDir));
             }
+            else if (levelLoader != null)
+            {
+                levelLoader.CheckAndTriggerAutoExits();
+            }
         }
 
         private IEnumerator PlayExitAnimation(ExitDirection direction)
@@ -1086,7 +1233,7 @@ namespace LegoPuzzle.Runtime
 
             // 1. Увімкнення режиму напівпрозорості на матеріалах блоку (URP Transparent Surface)
             List<Renderer> activeRenderers = new List<Renderer>();
-            Color basePieceColor = PieceData != null ? PieceData.GetColor() : Color.white;
+            Color basePieceColor = GetDisplayColor();
 
             if (modelInstance != null)
             {
@@ -1094,6 +1241,7 @@ namespace LegoPuzzle.Runtime
                 foreach (var r in rends)
                 {
                     if (r.gameObject.name.StartsWith("Outline_")) continue;
+                    if (r.gameObject.name.StartsWith("MysteryMark")) continue;
                     if (r == restrictionIconRenderer) continue;
                     activeRenderers.Add(r);
 
@@ -1177,6 +1325,14 @@ namespace LegoPuzzle.Runtime
                 {
                     Color iconCol = restrictionIconRenderer.color;
                     restrictionIconRenderer.color = new Color(iconCol.r, iconCol.g, iconCol.b, alpha);
+                }
+
+                for (int mi = 0; mi < mysteryMarkTexts.Count; mi++)
+                {
+                    TextMeshPro mark = mysteryMarkTexts[mi];
+                    if (mark == null) continue;
+                    Color mc = mark.color;
+                    mark.color = new Color(mc.r, mc.g, mc.b, alpha);
                 }
 
                 yield return null;
@@ -2945,7 +3101,7 @@ namespace LegoPuzzle.Runtime
             RefreshColor();
 
             // 4. Restore restriction icon if needed
-            if (PieceData.moveRestriction == MoveRestriction.HorizontalOnly || PieceData.moveRestriction == MoveRestriction.VerticalOnly)
+            if (!IsMysteryBlock && (PieceData.moveRestriction == MoveRestriction.HorizontalOnly || PieceData.moveRestriction == MoveRestriction.VerticalOnly))
             {
                 SetupRestrictionIcon(cachedPalette);
                 if (restrictionIconRenderer != null)

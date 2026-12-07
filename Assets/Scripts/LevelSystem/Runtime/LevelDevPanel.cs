@@ -432,6 +432,26 @@ namespace LegoPuzzle.Runtime
                     UpdateStatus();
                 }
             });
+
+            // Cube Pass: next reward cell
+            GameObject passRow = new GameObject("CubePassActionsRow");
+            passRow.transform.SetParent(parent, false);
+            RectTransform passRect = passRow.AddComponent<RectTransform>();
+            passRect.sizeDelta = new Vector2(0f, 85f);
+            HorizontalLayoutGroup passLayout = passRow.AddComponent<HorizontalLayoutGroup>();
+            passLayout.childAlignment = TextAnchor.MiddleCenter;
+            passLayout.childControlWidth = true;
+            passLayout.childControlHeight = true;
+            passLayout.spacing = 14f;
+
+            CreateStyledButton(passRow.transform, "🎫 Pass ▶ клітинка", new Color(0.55f, 0.25f, 0.75f), font, () =>
+            {
+                CubePassService.DebugAdvanceToNextStep();
+                var panel = UnityEngine.Object.FindAnyObjectByType<CubePassPanel>(FindObjectsInactive.Include);
+                if (panel != null && panel.isActiveAndEnabled)
+                    panel.RefreshUi();
+                UpdateStatus();
+            });
         }
 
         private void BuildLevelSelectorGrid(Transform parent, TMP_FontAsset font)
