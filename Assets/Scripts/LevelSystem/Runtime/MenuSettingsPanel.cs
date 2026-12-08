@@ -974,6 +974,8 @@ namespace LegoPuzzle.Runtime
 
             var hammer = FindAnyObjectByType<HammerBooster>(FindObjectsInactive.Include);
             if (hammer != null) hammer.RefreshFromSaveData();
+
+            CityDistrictProgressController.ReloadAllFromSave();
         }
 
         private void ShowToast(string message)

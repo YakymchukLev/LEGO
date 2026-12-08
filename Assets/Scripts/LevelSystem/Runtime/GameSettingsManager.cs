@@ -762,6 +762,8 @@ namespace LegoPuzzle.Runtime
             if (loader != null)
                 loader.ResetProgress();
 
+            CityDistrictProgressController.ReloadAllFromSave();
+
             Debug.Log("<color=yellow><b>[GameSettingsManager]</b> All saves fully cleared!</color>");
         }
 

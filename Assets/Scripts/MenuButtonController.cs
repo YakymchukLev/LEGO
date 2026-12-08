@@ -50,6 +50,16 @@ public class MenuButtonController : MonoBehaviour
     {
         SetupBottomNavigationJellyButtons();
         MenuFeatureUnlockTutorialManager.EnsureOn(gameObject);
+
+        // City explore UI is authored in the Menu scene; only initialize if present.
+        var cityExplore = GetComponent<MenuCityExploreController>();
+        if (cityExplore != null)
+            cityExplore.Initialize();
+
+        // District / roads / cars progression over BuildCity.
+        CityDistrictProgressController.EnsureInScene();
+        CityRoadNetwork.FindOrCreate();
+        CityRoadTraffic.EnsureInScene();
     }
 
     /// <summary>

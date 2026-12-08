@@ -110,6 +110,17 @@ namespace LegoPuzzle.Runtime
         /// <summary>UTC ticks when the free rewarded-ad Common case becomes available again (0 = ready now).</summary>
         public long caseShopFreeAdReadyUtcTicks = 0;
 
+        // Menu city explore camera (strategy pan focus on XZ ground plane)
+        public bool menuCityCamHasSaved;
+        public float menuCityCamFocusX;
+        public float menuCityCamFocusZ;
+
+        // City build progression (districts / roads / cars)
+        /// <summary>Bitmask of unlocked city districts (bit i = district index i).</summary>
+        public int cityDistrictUnlockedMask = 0;
+        public bool cityRoadsUnlocked = false;
+        public bool cityCarsUnlocked = false;
+
         // Налаштування гри
         public SettingsSaveData settings = new SettingsSaveData();
 
@@ -522,7 +533,8 @@ namespace LegoPuzzle.Runtime
 
         /// <summary>
         /// Повністю очищає всі збереження: файл сейву, legacy PlayerPrefs, прогрес, валюти,
-        /// бустери, daily/lotto/slots стан, туторіали та налаштування — і створює чистий дефолтний сейв.
+        /// бустери, daily/lotto/slots стан, туторіали, прокачку міста та налаштування —
+        /// і створює чистий дефолтний сейв.
         /// </summary>
         public void ResetAllData()
         {
@@ -530,6 +542,13 @@ namespace LegoPuzzle.Runtime
             ClearAllLegacyPlayerPrefs();
 
             Data = new GameSaveData();
+            // Explicit city progression wipe (also covered by new GameSaveData defaults).
+            Data.cityDistrictUnlockedMask = 0;
+            Data.cityRoadsUnlocked = false;
+            Data.cityCarsUnlocked = false;
+            Data.menuCityCamHasSaved = false;
+            Data.menuCityCamFocusX = 0f;
+            Data.menuCityCamFocusZ = 0f;
             Save();
 
             OnReset?.Invoke();
