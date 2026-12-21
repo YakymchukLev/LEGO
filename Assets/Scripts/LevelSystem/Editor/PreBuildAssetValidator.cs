@@ -112,6 +112,21 @@ namespace LegoPuzzle.Editor
                 }
             }
 
+            const string wallpaperPath = "Assets/Sprites/Layered Blue Gradient Abstract Wallpaper.png";
+            const string resourcesWallpaperPath = "Assets/Resources/Sprites/LevelBackground.png";
+            if (File.Exists(wallpaperPath))
+            {
+                EnsureFolder("Assets/Resources/Sprites");
+                if (File.Exists(resourcesWallpaperPath))
+                    AssetDatabase.DeleteAsset(resourcesWallpaperPath);
+                AssetDatabase.CopyAsset(wallpaperPath, resourcesWallpaperPath);
+            }
+            else
+            {
+                Debug.LogWarning("[PreBuildAssetValidator] Layered Blue Gradient Abstract Wallpaper.png не знайдено!");
+                warnings++;
+            }
+
             var hand = Resources.Load<GameObject>("Prefabs/tutorial_hand");
             if (hand == null)
             {
@@ -147,6 +162,7 @@ namespace LegoPuzzle.Editor
 
             // 6. Перевірка матеріалів та шейдерів льоду та обводки (для захисту від стрипінгу шейдерів у білді)
             EnsureShaderAndMaterialsInResources();
+            EnsureSectorBuildVfxFallbackMaterial();
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -211,6 +227,71 @@ namespace LegoPuzzle.Editor
             // Додавання шейдерів у Always Included Shaders в GraphicsSettings
             EnsureShaderAlwaysIncluded(iceShader);
             EnsureShaderAlwaysIncluded(outlineShader);
+            // Sector upgrade VFX fallback on Android (runtime ParticleSystem).
+            EnsureShaderAlwaysIncluded(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            EnsureShaderAlwaysIncluded(Shader.Find("Particles/Standard Unlit"));
+            EnsureShaderAlwaysIncluded(Shader.Find("Universal Render Pipeline/Unlit"));
+            EnsureShaderAlwaysIncluded(Shader.Find("Universal Render Pipeline/Lit"));
+            EnsureRoadFoundationMaterial();
+            EnsureShaderAlwaysIncluded(Shader.Find("Mobile/Particles/Alpha Blended"));
+            EnsureShaderAlwaysIncluded(Shader.Find("Mobile/Particles/Additive"));
+        }
+
+        private static void EnsureRoadFoundationMaterial()
+        {
+            EnsureFolder("Assets/Resources/Materials");
+            string matPath = "Assets/Resources/Materials/RoadFoundationMaterial.mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit")
+                            ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (shader == null) return;
+
+            if (mat == null)
+            {
+                mat = new Material(shader) { name = "RoadFoundationMaterial" };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+
+            Color color = new Color(0.62f, 0.62f, 0.58f, 1f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+            EditorUtility.SetDirty(mat);
+        }
+
+        private static void EnsureSectorBuildVfxFallbackMaterial()
+        {
+            EnsureFolder("Assets/Resources/Materials");
+            string matPath = "Assets/Resources/Materials/SectorBuildVfxFallback.mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Texture2D puff = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Sprites/SectorBuildVfxPuff.png");
+
+            Shader shader = Shader.Find("Mobile/Particles/Alpha Blended")
+                            ?? Shader.Find("Mobile/Particles/Additive")
+                            ?? Shader.Find("Particles/Standard Unlit")
+                            ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (shader == null) return;
+
+            if (mat == null)
+            {
+                mat = new Material(shader) { name = "SectorBuildVfxFallback" };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+
+            if (puff != null)
+            {
+                if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", puff);
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", puff);
+            }
+
+            EditorUtility.SetDirty(mat);
         }
 
         private static void EnsureShaderAlwaysIncluded(Shader shader)

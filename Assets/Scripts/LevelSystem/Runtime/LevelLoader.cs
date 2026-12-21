@@ -119,11 +119,11 @@ namespace LegoPuzzle.Runtime
         [SerializeField] private Transform boardContainer;
         [SerializeField] private Transform piecesContainer;
 
-        [Header("Відео-фон (Опціонально)")]
-        [Tooltip("Автоматично вмикати та відтворювати фонове відео на рівні (BackGroundVideo.mp4)")]
+        [Header("Фон рівня (Опціонально)")]
+        [Tooltip("Автоматично вмикати рухомий фон-зображення на рівні")]
         [SerializeField] private bool enableVideoBackground = true;
 
-        [Tooltip("Компонент відео-фону (якщо не вказано, шукається на сцені або створюється автоматично)")]
+        [Tooltip("Компонент фону рівня (якщо не вказано, шукається на сцені або створюється автоматично)")]
         [SerializeField] private LevelVideoBackground videoBackground;
 
         [Header("Звукові ефекти (SFX)")]
@@ -381,6 +381,7 @@ namespace LegoPuzzle.Runtime
         private void Awake()
         {
             Instance = this;
+            HeartManager.EnsureInstance();
             EnsureServices();
             EnsureCamera();
 
@@ -570,16 +571,9 @@ namespace LegoPuzzle.Runtime
 
             if (allLevels != null && allLevels.Count > 0)
             {
-                if (saveProgress)
+                if (saveProgress && SaveDataService.Instance != null && SaveDataService.Instance.Data != null)
                 {
-                    if (SaveDataService.Instance != null && SaveDataService.Instance.Data != null)
-                    {
-                        currentLevelIndex = SaveDataService.Instance.Data.currentLevelIndex;
-                    }
-                    else
-                    {
-                        currentLevelIndex = PlayerPrefs.GetInt(PREFS_LEVEL_INDEX, 0);
-                    }
+                    currentLevelIndex = SaveDataService.Instance.Data.currentLevelIndex;
                 }
 
                 if (currentLevelIndex < 0 || currentLevelIndex >= allLevels.Count)
@@ -619,6 +613,8 @@ namespace LegoPuzzle.Runtime
 
         private void Update()
         {
+            HandleAndroidBackButton();
+
             if (autoCenterCamera && CurrentLevel != null)
             {
                 if (Screen.width != lastScreenWidth || Screen.height != lastScreenHeight)
@@ -669,6 +665,42 @@ namespace LegoPuzzle.Runtime
             }
         }
 
+        private void HandleAndroidBackButton()
+        {
+            if (!Input.GetKeyDown(KeyCode.Escape)) return;
+
+            if (SlotMachinePanel.Instance != null && SlotMachinePanel.Instance.IsOpen)
+            {
+                SlotMachinePanel.CloseSlotMachine();
+                return;
+            }
+
+            if (LottoBoard.Instance != null && LottoBoard.Instance.IsBoardVisible)
+            {
+                LottoBoard.Instance.HideBoard();
+                return;
+            }
+
+            if (MenuShopVideoPanel.IsShopOpen && MenuShopVideoPanel.Instance != null)
+            {
+                MenuShopVideoPanel.Instance.ClosePanel();
+                return;
+            }
+
+            if (losePanel != null && losePanel.activeSelf)
+            {
+                if (CanExitToMenuFromGameplay())
+                    LoadMenuScene();
+                return;
+            }
+
+            if (winPanel != null && winPanel.activeSelf)
+                return;
+
+            if (IsGameplayActive)
+                OnPauseButtonClicked();
+        }
+
         public void LoadLevel(LevelData levelData)
         {
             if (levelData == null)
@@ -696,12 +728,7 @@ namespace LegoPuzzle.Runtime
             if (winPanel != null) winPanel.SetActive(false);
             if (losePanel != null) losePanel.SetActive(false);
 
-            // Кнопка повернення в меню активна під час гри на рівні
-            if (pauseButton != null)
-            {
-                pauseButton.interactable = true;
-            }
-
+            RefreshLevelExitUI();
 
             ClearBoard();
             DismissMoveHint();
@@ -737,6 +764,7 @@ namespace LegoPuzzle.Runtime
             UpdateLevelNumberUI(levelData);
 
             IsGameplayActive = true;
+            RefreshLevelExitUI();
 
             OnLevelLoaded?.Invoke(levelData.levelIndex);
 
@@ -750,7 +778,7 @@ namespace LegoPuzzle.Runtime
         /// </summary>
         public void EnsureFirstLevelTutorialHand()
         {
-            if (showTutorialOnFirstLevel && (currentLevelIndex == 0 || (CurrentLevel != null && CurrentLevel.levelIndex == 1)) && !HasFirstMoveOccurred)
+            if (showTutorialOnFirstLevel && IsFirstLevel() && !HasFirstMoveOccurred)
             {
                 if (TutorialHandEffect.ActiveInstance == null)
                 {
@@ -760,6 +788,34 @@ namespace LegoPuzzle.Runtime
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// On level 1, only the block indicated by the tutorial hand may be dragged until the first move.
+        /// </summary>
+        public bool IsFirstLevel()
+        {
+            return currentLevelIndex == 0;
+        }
+
+        public bool IsFirstLevelTutorialActive()
+        {
+            return showTutorialOnFirstLevel && IsFirstLevel() && !HasFirstMoveOccurred;
+        }
+
+        public bool BlocksTutorialDragFor(LegoPieceView piece)
+        {
+            if (piece == null || !IsFirstLevelTutorialActive())
+                return false;
+
+            if (TutorialHandEffect.ActiveInstance == null)
+                EnsureFirstLevelTutorialHand();
+
+            TutorialHandEffect hand = TutorialHandEffect.ActiveInstance;
+            if (hand == null || hand.TargetPiece == null)
+                return true;
+
+            return piece != hand.TargetPiece;
         }
 
         public void RestartCurrentLevel()
@@ -778,7 +834,7 @@ namespace LegoPuzzle.Runtime
             if (HeartManager.Instance != null && !HeartManager.Instance.HasHearts())
             {
                 Debug.Log("<color=yellow>LevelLoader: No hearts left to restart level! Redirecting to Menu.</color>");
-                LoadMenuScene();
+                LoadMenuScene(force: true);
                 return;
             }
 
@@ -816,11 +872,6 @@ namespace LegoPuzzle.Runtime
                         SaveDataService.Instance.Data.currentLevelIndex = currentLevelIndex;
                         SaveDataService.Instance.Save();
                     }
-                    else
-                    {
-                        PlayerPrefs.SetInt(PREFS_LEVEL_INDEX, currentLevelIndex);
-                        PlayerPrefs.Save();
-                    }
                 }
 
                 LoadLevel(allLevels[currentLevelIndex]);
@@ -850,11 +901,6 @@ namespace LegoPuzzle.Runtime
                     {
                         SaveDataService.Instance.Data.currentLevelIndex = currentLevelIndex;
                         SaveDataService.Instance.Save();
-                    }
-                    else
-                    {
-                        PlayerPrefs.SetInt(PREFS_LEVEL_INDEX, currentLevelIndex);
-                        PlayerPrefs.Save();
                     }
                 }
                 LoadLevel(allLevels[currentLevelIndex]);
@@ -888,6 +934,9 @@ namespace LegoPuzzle.Runtime
 
         public void OnPauseButtonClicked()
         {
+            if (!CanExitToMenuFromGameplay())
+                return;
+
             if (GameSettingsManager.HasInstance)
             {
                 GameSettingsManager.Instance.PlayClickSound();
@@ -907,6 +956,14 @@ namespace LegoPuzzle.Runtime
 
         public void LoadMenuScene()
         {
+            LoadMenuScene(force: false);
+        }
+
+        public void LoadMenuScene(bool force)
+        {
+            if (!force && !CanExitToMenuFromGameplay())
+                return;
+
             if (GameSettingsManager.HasInstance)
             {
                 GameSettingsManager.Instance.PlayClickSound();
@@ -1331,6 +1388,7 @@ namespace LegoPuzzle.Runtime
             UILostPanelProgress.AttachTo(losePanel);
             UILegoBrickDebris.AttachTo(losePanel);
             AttachPrimaryButtonPolish(losePanel);
+            HookupLostPanelButtons(losePanel);
             losePanel.SetActive(true);
         }
 
@@ -1702,7 +1760,7 @@ namespace LegoPuzzle.Runtime
 
         public void EnsureUIElements()
         {
-            Canvas canvas = FindAnyObjectByType<Canvas>();
+            Canvas canvas = SceneLookup.FindCanvas();
             if (canvas == null) return;
 
             // 1. Пошук або прив'язка Timer HUD
@@ -1802,13 +1860,13 @@ namespace LegoPuzzle.Runtime
 
         private void EnsureBoosterBadges()
         {
-            var freeze = FindAnyObjectByType<TimeFreezeBooster>(FindObjectsInactive.Include);
+            var freeze = SceneLookup.Find<TimeFreezeBooster>(true);
             if (freeze != null) freeze.EnsureChargesBadge();
 
-            var hint = FindAnyObjectByType<HintBooster>(FindObjectsInactive.Include);
+            var hint = SceneLookup.Find<HintBooster>(true);
             if (hint != null) hint.EnsureChargesBadge();
 
-            var hammer = FindAnyObjectByType<HammerBooster>(FindObjectsInactive.Include);
+            var hammer = SceneLookup.Find<HammerBooster>(true);
             if (hammer != null) hammer.EnsureChargesBadge();
         }
 
@@ -1882,9 +1940,9 @@ namespace LegoPuzzle.Runtime
                 UIButtonPressEffect.AttachTo(pauseButton.gameObject);
                 pauseButton.onClick.RemoveListener(OnPauseButtonClicked);
                 pauseButton.onClick.AddListener(OnPauseButtonClicked);
-                pauseButton.interactable = IsGameplayActive;
             }
 
+            RefreshLevelExitUI();
 
             // 2. Пошук тексту номера рівня
             if (levelNumberTextTMP == null && levelNumberTextLegacy == null)
@@ -1952,16 +2010,17 @@ namespace LegoPuzzle.Runtime
         {
             if (levelData == null) return;
 
+            int levelNumber = GetActiveLevelNumber();
             string displayText;
             if (!string.IsNullOrEmpty(levelTextFormat))
             {
                 try
                 {
-                    displayText = string.Format(levelTextFormat, levelData.levelIndex);
+                    displayText = string.Format(levelTextFormat, levelNumber);
                 }
                 catch
                 {
-                    displayText = $"Level {levelData.levelIndex}";
+                    displayText = $"Level {levelNumber}";
                 }
             }
             else if (!string.IsNullOrEmpty(levelData.levelTitle))
@@ -1970,7 +2029,7 @@ namespace LegoPuzzle.Runtime
             }
             else
             {
-                displayText = $"Level {levelData.levelIndex}";
+                displayText = $"Level {levelNumber}";
             }
 
             if (levelNumberTextTMP != null)
@@ -1984,10 +2043,33 @@ namespace LegoPuzzle.Runtime
         }
 
 
+        public int GetActiveLevelNumber()
+        {
+            return Mathf.Max(1, currentLevelIndex + 1);
+        }
+
+        private bool CanExitToMenuFromGameplay()
+        {
+            if (HeartManager.Instance != null && !HeartManager.Instance.HasHearts())
+                return true;
+            return AppStartupRouter.CanExitActiveLevelToMenu(GetActiveLevelNumber(), isLevelWon || isClaimingWinReward);
+        }
+
+        private void RefreshLevelExitUI()
+        {
+            bool canExit = CanExitToMenuFromGameplay();
+            if (pauseButton != null)
+            {
+                pauseButton.gameObject.SetActive(canExit);
+                pauseButton.interactable = canExit && IsGameplayActive;
+            }
+        }
+
         private void HookupLostPanelButtons(GameObject panel)
         {
             if (panel == null) return;
             UIButtonPressEffect.AttachToAllIn(panel);
+            bool canExitToMenu = CanExitToMenuFromGameplay();
             var buttons = panel.GetComponentsInChildren<Button>(true);
             foreach (var btn in buttons)
             {
@@ -2005,8 +2087,12 @@ namespace LegoPuzzle.Runtime
                 }
                 else if (btnName.Contains("menu") || btnText.Contains("меню") || btnText.Contains("menu") || btnText.Contains("вийти"))
                 {
-                    btn.onClick.RemoveListener(LoadMenuScene);
-                    btn.onClick.AddListener(LoadMenuScene);
+                    btn.gameObject.SetActive(canExitToMenu);
+                    btn.onClick.RemoveAllListeners();
+                    if (canExitToMenu)
+                    {
+                        btn.onClick.AddListener(LoadMenuScene);
+                    }
                 }
             }
         }
@@ -2045,8 +2131,11 @@ namespace LegoPuzzle.Runtime
                 }
                 else if (btnName.Contains("menu") || btnText.Contains("меню") || btnText.Contains("menu") || btnText.Contains("вийти"))
                 {
+                    bool canExitToMenu = CanExitToMenuFromGameplay();
+                    btn.gameObject.SetActive(canExitToMenu);
                     btn.onClick = new Button.ButtonClickedEvent();
-                    btn.onClick.AddListener(LoadMenuScene);
+                    if (canExitToMenu)
+                        btn.onClick.AddListener(LoadMenuScene);
                 }
             }
         }
@@ -2083,14 +2172,25 @@ namespace LegoPuzzle.Runtime
             }
 
             // After clearing level 5+, return to Menu instead of auto-loading the next level.
-            int completedLevelNumber = CurrentLevel != null
-                ? CurrentLevel.levelIndex
-                : (currentLevelIndex + 1);
+            int completedLevelNumber = GetActiveLevelNumber();
+            PersistNextLevelProgress();
 
             if (completedLevelNumber >= 5)
-                LoadMenuScene();
+                LoadMenuScene(force: true);
             else
                 LoadNextLevel();
+        }
+
+        private void PersistNextLevelProgress()
+        {
+            if (!saveProgress || allLevels == null || allLevels.Count == 0) return;
+
+            int nextIndex = (currentLevelIndex + 1) % allLevels.Count;
+            if (SaveDataService.Instance != null && SaveDataService.Instance.Data != null)
+            {
+                SaveDataService.Instance.Data.currentLevelIndex = nextIndex;
+                SaveDataService.Instance.Save();
+            }
         }
 
 
@@ -2446,20 +2546,7 @@ namespace LegoPuzzle.Runtime
                     pauseButton.interactable = false;
                 }
 
-                if (saveProgress && allLevels != null && allLevels.Count > 0)
-                {
-                    int nextIndex = (currentLevelIndex + 1) % allLevels.Count;
-                    if (SaveDataService.Instance != null && SaveDataService.Instance.Data != null)
-                    {
-                        SaveDataService.Instance.Data.currentLevelIndex = nextIndex;
-                        SaveDataService.Instance.Save();
-                    }
-                    else
-                    {
-                        PlayerPrefs.SetInt(PREFS_LEVEL_INDEX, nextIndex);
-                        PlayerPrefs.Save();
-                    }
-                }
+                // Progress is saved only after the win reward is claimed.
 
                 if (GemManager.Instance != null)
                 {

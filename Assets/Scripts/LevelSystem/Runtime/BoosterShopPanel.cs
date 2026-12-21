@@ -276,6 +276,17 @@ namespace LegoPuzzle.Runtime
                 Time.timeScale = 0f;
             }
 
+            if (canvasGroup != null) canvasGroup.alpha = 0f;
+            if (dialogCard != null)
+            {
+                dialogCard.localScale = Vector3.zero;
+                CanvasGroup cardCg = dialogCard.GetComponent<CanvasGroup>();
+                if (cardCg == null) cardCg = dialogCard.gameObject.AddComponent<CanvasGroup>();
+                cardCg.alpha = 0f;
+                cardCg.interactable = false;
+                cardCg.blocksRaycasts = false;
+            }
+
             if (panelRoot != null)
             {
                 panelRoot.SetActive(true);
@@ -308,29 +319,49 @@ namespace LegoPuzzle.Runtime
         {
             if (dialogCard == null || canvasGroup == null) yield break;
 
+            CanvasGroup cardCg = dialogCard.GetComponent<CanvasGroup>();
+            if (cardCg == null) cardCg = dialogCard.gameObject.AddComponent<CanvasGroup>();
+            dialogCard.localScale = Vector3.zero;
+            cardCg.alpha = 0f;
+            cardCg.interactable = false;
+            cardCg.blocksRaycasts = false;
             canvasGroup.alpha = 0f;
-            dialogCard.localScale = new Vector3(0.6f, 0.6f, 1f);
 
+            // Phase 1: backdrop only.
+            float bgElapsed = 0f;
+            const float bgDuration = 0.24f;
+            while (bgElapsed < bgDuration)
+            {
+                bgElapsed += Time.unscaledDeltaTime;
+                canvasGroup.alpha = Mathf.Clamp01(bgElapsed / bgDuration);
+                yield return null;
+            }
+
+            canvasGroup.alpha = 1f;
+            yield return new WaitForSecondsRealtime(0.15f);
+
+            // Phase 2: offer card.
             float elapsed = 0f;
-            float duration = 0.24f;
+            float duration = 0.26f;
 
             while (elapsed < duration)
             {
                 elapsed += Time.unscaledDeltaTime;
                 float p = Mathf.Clamp01(elapsed / duration);
 
-                // Overshoot spring curve
                 float scaleT = Mathf.Sin(p * Mathf.PI * 0.5f);
                 float overshoot = 1f + Mathf.Sin(p * Mathf.PI) * 0.12f;
                 float scale = Mathf.Lerp(0.6f, 1f, scaleT) * overshoot;
 
-                canvasGroup.alpha = Mathf.Lerp(0f, 1f, p);
                 dialogCard.localScale = new Vector3(scale, scale, 1f);
+                cardCg.alpha = p;
                 yield return null;
             }
 
-            canvasGroup.alpha = 1f;
             dialogCard.localScale = Vector3.one;
+            cardCg.alpha = 1f;
+            cardCg.interactable = true;
+            cardCg.blocksRaycasts = true;
             animatePanelCoroutine = null;
         }
 
@@ -341,23 +372,36 @@ namespace LegoPuzzle.Runtime
                 Time.timeScale = 1f;
             }
 
+            CanvasGroup cardCg = dialogCard != null ? dialogCard.GetComponent<CanvasGroup>() : null;
             if (dialogCard != null && canvasGroup != null)
             {
                 float elapsed = 0f;
-                float duration = 0.18f;
+                float duration = 0.14f;
 
                 while (elapsed < duration)
                 {
                     elapsed += Time.unscaledDeltaTime;
                     float p = Mathf.Clamp01(elapsed / duration);
-
-                    canvasGroup.alpha = Mathf.Lerp(1f, 0f, p);
                     float s = Mathf.Lerp(1f, 0.75f, p);
                     dialogCard.localScale = new Vector3(s, s, 1f);
+                    if (cardCg != null) cardCg.alpha = 1f - p;
+                    yield return null;
+                }
+
+                dialogCard.localScale = Vector3.zero;
+                if (cardCg != null) cardCg.alpha = 0f;
+
+                elapsed = 0f;
+                while (elapsed < 0.14f)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    float p = Mathf.Clamp01(elapsed / 0.14f);
+                    canvasGroup.alpha = Mathf.Lerp(1f, 0f, p);
                     yield return null;
                 }
             }
 
+            if (canvasGroup != null) canvasGroup.alpha = 0f;
             gameObject.SetActive(false);
             animatePanelCoroutine = null;
         }

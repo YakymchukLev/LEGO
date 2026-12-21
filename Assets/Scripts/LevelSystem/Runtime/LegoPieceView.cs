@@ -810,6 +810,9 @@ namespace LegoPuzzle.Runtime
             // Перехоплення та блокування кліку при активному бустері "Молоток"
             if (HammerBooster.IsHammerActive)
             {
+                if (levelLoader != null && levelLoader.BlocksTutorialDragFor(this))
+                    return;
+
                 if (HammerBooster.IsTargeting)
                 {
                     HammerBooster.SelectTarget(this);
@@ -875,6 +878,8 @@ namespace LegoPuzzle.Runtime
                 return;
             }
             if (BoosterTutorialManager.IsBoosterTutorialActive || MechanicUnlockTutorialManager.IsMechanicTutorialActive) return;
+            if (levelLoader.BlocksTutorialDragFor(this))
+                return;
 
             isDragging = true;
             isLifted = true;
@@ -892,6 +897,20 @@ namespace LegoPuzzle.Runtime
         public void OnDrag(PointerEventData eventData)
         {
             if (IsFrozen || isPeelingDoubleLayer) return;
+            if (levelLoader != null && levelLoader.BlocksTutorialDragFor(this))
+            {
+                if (isDragging)
+                {
+                    isDragging = false;
+                    isLifted = false;
+                    targetLiftY = 0f;
+                    SetOutlineActive(false);
+                    transform.localPosition = dragStartLocalPosition;
+                    CurrentOrigin = dragStartGridPos;
+                }
+                return;
+            }
+
             if (BoosterTutorialManager.IsBoosterTutorialActive || MechanicUnlockTutorialManager.IsMechanicTutorialActive || HammerBooster.IsHammerActive)
             {
                 if (isDragging)

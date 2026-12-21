@@ -311,6 +311,25 @@ namespace LegoPuzzle.Runtime
             }
 
             openRequested = true;
+
+            // Hide offer BEFORE activation so the first frame is backdrop-only.
+            if (canvasGroup != null)
+            {
+                canvasGroup.alpha = 0f;
+                canvasGroup.interactable = true;
+                canvasGroup.blocksRaycasts = true;
+            }
+            if (card != null)
+            {
+                card.gameObject.SetActive(true);
+                card.localScale = Vector3.zero;
+                CanvasGroup cardCg = card.GetComponent<CanvasGroup>();
+                if (cardCg == null) cardCg = card.gameObject.AddComponent<CanvasGroup>();
+                cardCg.alpha = 0f;
+                cardCg.interactable = false;
+                cardCg.blocksRaycasts = false;
+            }
+
             if (!gameObject.activeSelf)
                 gameObject.SetActive(true);
 
@@ -319,19 +338,11 @@ namespace LegoPuzzle.Runtime
 
             stageState = StageState.None;
             if (stageRoot != null) stageRoot.SetActive(false);
-            if (card != null) card.gameObject.SetActive(true);
 
             RefreshShop(true);
 
-            if (canvasGroup != null)
-            {
-                canvasGroup.alpha = 0f;
-                canvasGroup.interactable = true;
-                canvasGroup.blocksRaycasts = true;
-            }
-
             if (animateRoutine != null) StopCoroutine(animateRoutine);
-            animateRoutine = StartCoroutine(AnimateCardPopRoutine(true));
+            animateRoutine = StartCoroutine(AnimateOpenSequenced());
             PlayClick();
         }
 
@@ -1445,10 +1456,50 @@ namespace LegoPuzzle.Runtime
             target.localScale = Vector3.one;
         }
 
+        private IEnumerator AnimateOpenSequenced()
+        {
+            CanvasGroup cardCg = null;
+            if (card != null)
+            {
+                card.localScale = Vector3.zero;
+                cardCg = card.GetComponent<CanvasGroup>();
+                if (cardCg == null) cardCg = card.gameObject.AddComponent<CanvasGroup>();
+                cardCg.alpha = 0f;
+                cardCg.interactable = false;
+                cardCg.blocksRaycasts = false;
+            }
+
+            // Phase 1: only backdrop fades in (offer stays invisible).
+            float t = 0f;
+            const float bgDur = 0.28f;
+            while (t < bgDur)
+            {
+                t += Time.unscaledDeltaTime;
+                if (canvasGroup != null)
+                    canvasGroup.alpha = Mathf.Clamp01(t / bgDur);
+                yield return null;
+            }
+
+            if (canvasGroup != null) canvasGroup.alpha = 1f;
+
+            // Hold backdrop alone so the sequence is obvious on device.
+            yield return new WaitForSecondsRealtime(0.18f);
+
+            // Phase 2: pop the shop offer card.
+            yield return AnimateCardPopRoutine(false);
+        }
+
         private IEnumerator AnimateCardPopRoutine(bool fadeRoot)
         {
             float t = 0f;
-            if (card != null) card.localScale = Vector3.one * 0.86f;
+            CanvasGroup cardCg = null;
+            if (card != null)
+            {
+                card.localScale = Vector3.one * 0.86f;
+                cardCg = card.GetComponent<CanvasGroup>();
+                if (cardCg == null) cardCg = card.gameObject.AddComponent<CanvasGroup>();
+                cardCg.alpha = 0f;
+            }
 
             while (t < OpenAnimDuration)
             {
@@ -1459,6 +1510,7 @@ namespace LegoPuzzle.Runtime
                     float s = Mathf.LerpUnclamped(0.86f, 1f, EaseOutBack(p));
                     card.localScale = new Vector3(s, s, 1f);
                 }
+                if (cardCg != null) cardCg.alpha = p;
 
                 if (fadeRoot && canvasGroup != null)
                     canvasGroup.alpha = Mathf.Clamp01(p * 2.5f);
@@ -1466,30 +1518,53 @@ namespace LegoPuzzle.Runtime
             }
 
             if (card != null) card.localScale = Vector3.one;
-            if (canvasGroup != null) canvasGroup.alpha = 1f;
+            if (cardCg != null)
+            {
+                cardCg.alpha = 1f;
+                cardCg.interactable = true;
+                cardCg.blocksRaycasts = true;
+            }
+            if (fadeRoot && canvasGroup != null) canvasGroup.alpha = 1f;
             animateRoutine = null;
         }
 
         private IEnumerator AnimateClose()
         {
+            CanvasGroup cardCg = card != null ? card.GetComponent<CanvasGroup>() : null;
+
+            // Collapse offer first, then fade backdrop.
             float t = 0f;
-            const float dur = 0.18f;
-            while (t < dur)
+            const float cardDur = 0.14f;
+            while (t < cardDur)
             {
                 t += Time.unscaledDeltaTime;
-                float p = Mathf.Clamp01(t / dur);
+                float p = Mathf.Clamp01(t / cardDur);
                 if (card != null)
                 {
-                    float s = Mathf.Lerp(1f, 0.9f, p);
+                    float s = Mathf.Lerp(1f, 0.85f, p);
                     card.localScale = new Vector3(s, s, 1f);
                 }
+                if (cardCg != null) cardCg.alpha = 1f - p;
+                yield return null;
+            }
 
+            if (card != null) card.localScale = Vector3.zero;
+            if (cardCg != null) cardCg.alpha = 0f;
+
+            t = 0f;
+            const float bgDur = 0.16f;
+            while (t < bgDur)
+            {
+                t += Time.unscaledDeltaTime;
+                float p = Mathf.Clamp01(t / bgDur);
                 if (canvasGroup != null) canvasGroup.alpha = 1f - p;
                 yield return null;
             }
 
-            if (card != null) card.localScale = Vector3.one;
-            if (canvasGroup != null) canvasGroup.alpha = 1f;
+            // Keep hidden state so next Open does not flash content for 1 frame.
+            if (card != null) card.localScale = Vector3.zero;
+            if (cardCg != null) cardCg.alpha = 0f;
+            if (canvasGroup != null) canvasGroup.alpha = 0f;
             gameObject.SetActive(false);
             animateRoutine = null;
         }

@@ -22,10 +22,8 @@ public class MenuButtonController : MonoBehaviour
     public static int GetSavedLevelIndex()
     {
         if (SaveDataService.Instance != null && SaveDataService.Instance.Data != null)
-        {
             return SaveDataService.Instance.Data.currentLevelIndex;
-        }
-        return PlayerPrefs.GetInt(PREFS_LEVEL_INDEX, 0);
+        return 0;
     }
 
     [ContextMenu("Reset all saves (full wipe)")]

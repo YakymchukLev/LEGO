@@ -105,6 +105,7 @@ namespace LegoPuzzle.Runtime
         private int remainingFreeSpins = 3;
         private bool isSpinning = false;
         private bool wasTimePaused = false;
+        private bool pausedGameplayForSlots = false;
 
         public bool IsOpen => gameObject.activeSelf && (canvasGroup == null || canvasGroup.alpha > 0.05f);
         public bool IsSpinning => isSpinning;
@@ -130,7 +131,7 @@ namespace LegoPuzzle.Runtime
                 return;
             }
 
-            Canvas canvas = FindAnyObjectByType<Canvas>();
+            Canvas canvas = SceneLookup.FindCanvas();
             if (canvas != null)
             {
                 GameObject obj = new GameObject("SlotMachinePanel", typeof(RectTransform), typeof(SlotMachinePanel));
@@ -193,22 +194,34 @@ namespace LegoPuzzle.Runtime
 
         private void OnDisable()
         {
-            StopVideoPlayback();
+            MenuWallpaperUtility.DisableVideoPlayback(this);
+            RestoreGameplayTimeScale();
 
             if (Application.isPlaying && CoinManager.HasInstance)
             {
                 CoinManager.Instance.OnCoinsChanged -= HandleCoinsChanged;
             }
-
-            if (wasTimePaused && Time.timeScale < 0.01f)
-            {
-                Time.timeScale = 1f;
-            }
         }
 
         private void OnDestroy()
         {
+            RestoreGameplayTimeScale();
             ReleaseRenderTexture();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                RestoreGameplayTimeScale();
+        }
+
+        private void RestoreGameplayTimeScale()
+        {
+            if (pausedGameplayForSlots)
+            {
+                Time.timeScale = 1f;
+                pausedGameplayForSlots = false;
+            }
         }
 
         private void HandleCoinsChanged(int newBalance)
@@ -246,12 +259,12 @@ namespace LegoPuzzle.Runtime
                 return;
             }
 
+            // Activate first so coroutines/video can run, but keep content hidden until BG is ready.
             if (!gameObject.activeSelf)
-            {
                 gameObject.SetActive(true);
-            }
 
             EnsureUIHierarchy();
+            HideSlotContentImmediate();
             SyncSpritesToSlotItems();
             UpdateBalanceDisplay();
             UpdateSpinButtonText();
@@ -262,15 +275,18 @@ namespace LegoPuzzle.Runtime
             if (!wasTimePaused)
             {
                 Time.timeScale = 0f; // Pause gameplay while in lotto modal
+                pausedGameplayForSlots = true;
             }
 
             if (canvasGroup != null)
             {
+                canvasGroup.alpha = 1f;
                 canvasGroup.interactable = true;
                 canvasGroup.blocksRaycasts = true;
             }
 
-            StartVideoPlayback();
+            HideSlotContentImmediate();
+            SetupStaticBackground();
 
             if (animatePanelCoroutine != null) StopCoroutine(animatePanelCoroutine);
             animatePanelCoroutine = StartCoroutine(AnimateOpenRoutine());
@@ -278,6 +294,19 @@ namespace LegoPuzzle.Runtime
             if (GameSettingsManager.HasInstance)
             {
                 GameSettingsManager.Instance.PlayClickSound();
+            }
+        }
+
+        private void HideSlotContentImmediate()
+        {
+            if (cabinetCard != null)
+            {
+                cabinetCard.localScale = Vector3.zero;
+                CanvasGroup cardCg = cabinetCard.GetComponent<CanvasGroup>();
+                if (cardCg == null) cardCg = cabinetCard.gameObject.AddComponent<CanvasGroup>();
+                cardCg.alpha = 0f;
+                cardCg.interactable = false;
+                cardCg.blocksRaycasts = false;
             }
         }
 
@@ -298,10 +327,20 @@ namespace LegoPuzzle.Runtime
         {
             if (canvasGroup == null || cabinetCard == null) yield break;
 
-            canvasGroup.alpha = 0f;
-            cabinetCard.localScale = new Vector3(0.7f, 0.7f, 1f);
+            canvasGroup.alpha = 1f;
+            HideSlotContentImmediate();
 
-            float duration = 0.32f;
+            // Phase 1: background video must be visible BEFORE the slot cabinet.
+            if (videoRawImage != null)
+                videoRawImage.color = Color.white;
+
+            yield return new WaitForSecondsRealtime(0.18f);
+
+            CanvasGroup cardCg = cabinetCard.GetComponent<CanvasGroup>();
+            if (cardCg == null) cardCg = cabinetCard.gameObject.AddComponent<CanvasGroup>();
+
+            // Phase 2: fade+pop cabinet over the already-visible background.
+            float duration = 0.34f;
             float elapsed = 0f;
 
             while (elapsed < duration)
@@ -309,46 +348,63 @@ namespace LegoPuzzle.Runtime
                 elapsed += Time.unscaledDeltaTime;
                 float p = Mathf.Clamp01(elapsed / duration);
 
-                // Overshoot bounce curve
                 float t = Mathf.Sin(p * Mathf.PI * 0.5f);
                 float overshoot = 1f + Mathf.Sin(p * Mathf.PI) * 0.12f;
                 float scale = Mathf.Lerp(0.7f, 1f, t) * overshoot;
 
-                canvasGroup.alpha = Mathf.Lerp(0f, 1f, p);
                 cabinetCard.localScale = new Vector3(scale, scale, 1f);
+                cardCg.alpha = p;
                 yield return null;
             }
 
-            canvasGroup.alpha = 1f;
             cabinetCard.localScale = Vector3.one;
+            cardCg.alpha = 1f;
+            cardCg.interactable = true;
+            cardCg.blocksRaycasts = true;
             animatePanelCoroutine = null;
         }
 
         private IEnumerator AnimateCloseRoutine()
         {
-            if (!wasTimePaused)
+            RestoreGameplayTimeScale();
+
+            // Collapse cabinet first, then fade the background out.
+            if (cabinetCard != null)
             {
-                Time.timeScale = 1f;
+                float duration = 0.16f;
+                float elapsed = 0f;
+                Vector3 startScale = cabinetCard.localScale;
+
+                while (elapsed < duration)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    float p = Mathf.Clamp01(elapsed / duration);
+                    float scale = Mathf.Lerp(startScale.x, 0.75f, p);
+                    cabinetCard.localScale = new Vector3(scale, scale, 1f);
+                    yield return null;
+                }
+
+                cabinetCard.localScale = Vector3.zero;
             }
 
-            if (canvasGroup != null && cabinetCard != null)
+            if (canvasGroup != null)
             {
-                float duration = 0.20f;
+                float duration = 0.16f;
                 float elapsed = 0f;
 
                 while (elapsed < duration)
                 {
                     elapsed += Time.unscaledDeltaTime;
                     float p = Mathf.Clamp01(elapsed / duration);
-
                     canvasGroup.alpha = Mathf.Lerp(1f, 0f, p);
-                    float scale = Mathf.Lerp(1f, 0.8f, p);
-                    cabinetCard.localScale = new Vector3(scale, scale, 1f);
                     yield return null;
                 }
+
+                canvasGroup.alpha = 0f;
             }
 
-            StopVideoPlayback();
+            MenuWallpaperUtility.DisableVideoPlayback(this);
+            RestoreGameplayTimeScale();
             gameObject.SetActive(false);
             animatePanelCoroutine = null;
         }
@@ -693,7 +749,9 @@ namespace LegoPuzzle.Runtime
             if (closeButton != null)
             {
                 closeButton.onClick.RemoveListener(Close);
-                closeButton.onClick.AddListener(Close);
+                // Intentionally not wired — backdrop closes the panel.
+                closeButton.gameObject.SetActive(false);
+                closeButton = null;
             }
 
             if (backdropButton != null)
@@ -738,62 +796,7 @@ namespace LegoPuzzle.Runtime
             }
         }
 
-        #region Background Video Handling
-
-        private void EnsureVideoClip()
-        {
-            if (backgroundVideoClip == null)
-            {
-#if UNITY_EDITOR
-                backgroundVideoClip = UnityEditor.AssetDatabase.LoadAssetAtPath<VideoClip>("Assets/Sprites/LottoVideo.mp4");
-                if (backgroundVideoClip == null)
-                {
-                    string[] guids = UnityEditor.AssetDatabase.FindAssets("LottoVideo t:VideoClip");
-                    if (guids.Length > 0)
-                    {
-                        backgroundVideoClip = UnityEditor.AssetDatabase.LoadAssetAtPath<VideoClip>(UnityEditor.AssetDatabase.GUIDToAssetPath(guids[0]));
-                    }
-                }
-#endif
-            }
-        }
-
-        private void EnsureRenderTexture()
-        {
-            EnsureVideoClip();
-
-            int width = 1920;
-            int height = 1080;
-
-            if (backgroundVideoClip != null && backgroundVideoClip.width > 0 && backgroundVideoClip.height > 0)
-            {
-                width = (int)backgroundVideoClip.width;
-                height = (int)backgroundVideoClip.height;
-            }
-
-            if (videoRenderTexture == null || !videoRenderTexture.IsCreated() || videoRenderTexture.width != width || videoRenderTexture.height != height)
-            {
-                ReleaseRenderTexture();
-
-                videoRenderTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
-                {
-                    name = "LottoPanelVideo_RT",
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp
-                };
-                videoRenderTexture.Create();
-            }
-
-            if (videoPlayer != null)
-            {
-                videoPlayer.targetTexture = videoRenderTexture;
-            }
-
-            if (videoRawImage != null)
-            {
-                videoRawImage.texture = videoRenderTexture;
-            }
-        }
+        #region Static wallpaper background
 
         private void ReleaseRenderTexture()
         {
@@ -815,91 +818,11 @@ namespace LegoPuzzle.Runtime
             }
         }
 
-        private void StartVideoPlayback()
+        private void SetupStaticBackground()
         {
-            EnsureVideoClip();
-            EnsureRenderTexture();
-
-            if (videoPlayer == null)
-            {
-                videoPlayer = GetComponent<VideoPlayer>();
-                if (videoPlayer == null) videoPlayer = gameObject.AddComponent<VideoPlayer>();
-            }
-
-            if (videoPlayer != null && backgroundVideoClip != null)
-            {
-                videoPlayer.clip = backgroundVideoClip;
-                videoPlayer.renderMode = VideoRenderMode.RenderTexture;
-                videoPlayer.targetTexture = videoRenderTexture;
-                videoPlayer.isLooping = true;
-                videoPlayer.playOnAwake = false;
-
-                if (muteVideoAudio)
-                {
-                    videoPlayer.audioOutputMode = VideoAudioOutputMode.None;
-                }
-                else
-                {
-                    videoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
-                    videoPlayer.SetDirectAudioVolume(0, videoAudioVolume);
-                }
-
-                if (!videoPlayer.isPlaying)
-                {
-                    videoPlayer.Play();
-                }
-
-                if (videoRawImage != null)
-                {
-                    if (videoFadeCoroutine != null) StopCoroutine(videoFadeCoroutine);
-                    videoFadeCoroutine = StartCoroutine(VideoFadeInRoutine());
-                }
-            }
-        }
-
-        private void StopVideoPlayback()
-        {
-            if (videoFadeCoroutine != null)
-            {
-                StopCoroutine(videoFadeCoroutine);
-                videoFadeCoroutine = null;
-            }
-
-            if (videoPlayer != null && videoPlayer.isPlaying)
-            {
-                videoPlayer.Stop();
-            }
-        }
-
-        private IEnumerator VideoFadeInRoutine()
-        {
-            if (videoRawImage == null) yield break;
-
-            videoRawImage.color = new Color(1f, 1f, 1f, 0f);
-
-            float waitTimer = 0f;
-            while (videoPlayer != null && !videoPlayer.isPlaying && waitTimer < 0.4f)
-            {
-                waitTimer += Time.unscaledDeltaTime;
-                yield return null;
-            }
-
-            float elapsed = 0f;
-            float duration = 0.25f;
-
-            while (elapsed < duration)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                float t = Mathf.Clamp01(elapsed / duration);
-                if (videoRawImage != null)
-                {
-                    videoRawImage.color = new Color(1f, 1f, 1f, t);
-                }
-                yield return null;
-            }
-
-            if (videoRawImage != null) videoRawImage.color = Color.white;
-            videoFadeCoroutine = null;
+            MenuWallpaperUtility.ApplyToRawImage(videoRawImage, videoAspectRatioFitter);
+            MenuWallpaperUtility.DisableVideoPlayback(this);
+            ReleaseRenderTexture();
         }
 
         #endregion
@@ -1045,71 +968,86 @@ namespace LegoPuzzle.Runtime
             return clean.Trim();
         }
 
-        public static Sprite GetCabinetSprite()
+        private const string LottoAtlasEditorPath = "Assets/Sprites/ChatGPT Image Sep 18, 2026, 01_08_34 AM(1).png";
+        private const string LottoAtlasResourcesPath = "Sprites/LottoSlotAtlas";
+        private const string LottoAtlasLegacyPrefix = "ChatGPT Image Sep 18, 2026, 01_08_34 AM(1)_";
+        private const string LottoAtlasResourcesPrefix = "LottoSlotAtlas_";
+
+        private static bool IsLottoSlice(Sprite sprite, int index)
         {
-#if UNITY_EDITOR
-            string atlasPath = "Assets/Sprites/ChatGPT Image Sep 18, 2026, 01_08_34 AM(1).png";
-            var allAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(atlasPath);
-            if (allAssets != null)
+            if (sprite == null || index < 0) return false;
+            string name = sprite.name;
+            return name == LottoAtlasResourcesPrefix + index
+                   || name == LottoAtlasLegacyPrefix + index;
+        }
+
+        private static Sprite FindLottoSlice(int index)
+        {
+            Sprite[] fromResources = Resources.LoadAll<Sprite>(LottoAtlasResourcesPath);
+            if (fromResources != null)
             {
-                foreach (var obj in allAssets)
+                for (int i = 0; i < fromResources.Length; i++)
                 {
-                    if (obj is Sprite s && s != null)
-                    {
-                        // Arcade Cabinet is _2 with rect: 919 x 1082
-                        if (s.name.EndsWith("_2") || (s.rect.width > 800f && s.rect.height > 900f))
-                        {
-                            return s;
-                        }
-                    }
+                    if (IsLottoSlice(fromResources[i], index))
+                        return fromResources[i];
+                }
+            }
+
+#if UNITY_EDITOR
+            var editorAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(LottoAtlasEditorPath);
+            if (editorAssets != null)
+            {
+                for (int i = 0; i < editorAssets.Length; i++)
+                {
+                    if (editorAssets[i] is Sprite s && IsLottoSlice(s, index))
+                        return s;
                 }
             }
 #endif
-            var allSprites = Resources.FindObjectsOfTypeAll<Sprite>();
-            foreach (var s in allSprites)
+
+            // Last-resort: already-loaded sprites with exact lotto slice names only.
+            // Never match by size — large reward icons (hammer/coin) falsely matched before.
+            var loaded = Resources.FindObjectsOfTypeAll<Sprite>();
+            for (int i = 0; i < loaded.Length; i++)
             {
-                if (s != null && (s.name.EndsWith("_2") || (s.rect.width > 800f && s.rect.height > 900f)))
-                {
-                    return s;
-                }
+                if (IsLottoSlice(loaded[i], index))
+                    return loaded[i];
             }
+
             return null;
+        }
+
+        public static Sprite GetCabinetSprite()
+        {
+            // Arcade cabinet is slice _2 (919x1082).
+            return FindLottoSlice(2);
         }
 
         public static Sprite GetSpinButtonSprite()
         {
-#if UNITY_EDITOR
-            string atlasPath = "Assets/Sprites/ChatGPT Image Sep 18, 2026, 01_08_34 AM(1).png";
-            var allAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(atlasPath);
-            if (allAssets != null)
-            {
-                foreach (var obj in allAssets)
-                {
-                    if (obj is Sprite s && s != null)
-                    {
-                        // Spin Button is _3 with rect: 350 x 286
-                        if (s.name.EndsWith("_3") || (Mathf.Abs(s.rect.width - 350f) < 5f && Mathf.Abs(s.rect.height - 286f) < 5f))
-                        {
-                            return s;
-                        }
-                    }
-                }
-            }
-#endif
-            var allSprites = Resources.FindObjectsOfTypeAll<Sprite>();
-            foreach (var s in allSprites)
-            {
-                if (s != null && (s.name.EndsWith("_3") || (Mathf.Abs(s.rect.width - 350f) < 5f && Mathf.Abs(s.rect.height - 286f) < 5f)))
-                {
-                    return s;
-                }
-            }
-            return null;
+            // Spin button is slice _3 (350x286).
+            return FindLottoSlice(3);
         }
 
         public static Sprite LoadProjectSprite(string pathOrName)
         {
             if (string.IsNullOrEmpty(pathOrName)) return null;
+
+            // Prefer Resources copies so player builds resolve without AssetDatabase.
+            Sprite fromResources = Resources.Load<Sprite>("Sprites/" + pathOrName);
+            if (fromResources != null) return fromResources;
+            fromResources = Resources.Load<Sprite>(pathOrName);
+            if (fromResources != null) return fromResources;
+
+            Sprite[] lottoSlices = Resources.LoadAll<Sprite>(LottoAtlasResourcesPath);
+            if (lottoSlices != null)
+            {
+                for (int i = 0; i < lottoSlices.Length; i++)
+                {
+                    if (lottoSlices[i] != null && lottoSlices[i].name == pathOrName)
+                        return lottoSlices[i];
+                }
+            }
 
 #if UNITY_EDITOR
             if (pathOrName.Contains("/"))
@@ -1119,7 +1057,7 @@ namespace LegoPuzzle.Runtime
             }
 
             // Check lotto atlas sub-sprites first with exact slice name matching
-            var lottoAtlas = UnityEditor.AssetDatabase.LoadAllAssetsAtPath("Assets/Sprites/ChatGPT Image Sep 18, 2026, 01_08_34 AM(1).png");
+            var lottoAtlas = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(LottoAtlasEditorPath);
             if (lottoAtlas != null)
             {
                 foreach (var a in lottoAtlas)
@@ -1341,12 +1279,18 @@ namespace LegoPuzzle.Runtime
             canvasGroup = GetComponent<CanvasGroup>();
             if (canvasGroup == null) canvasGroup = gameObject.AddComponent<CanvasGroup>();
 
-            // Ensure cabinet and spin button sprites are accurately loaded using exact rect & slice checks
-            var foundCabinet = GetCabinetSprite();
-            if (foundCabinet != null) cabinetSprite = foundCabinet;
+            // Prefer serialized refs; only fill gaps with exact lotto atlas slices (never size heuristics).
+            if (cabinetSprite == null || !IsLottoSlice(cabinetSprite, 2))
+            {
+                var foundCabinet = GetCabinetSprite();
+                if (foundCabinet != null) cabinetSprite = foundCabinet;
+            }
 
-            var foundSpin = GetSpinButtonSprite();
-            if (foundSpin != null) spinButtonSprite = foundSpin;
+            if (spinButtonSprite == null || !IsLottoSlice(spinButtonSprite, 3))
+            {
+                var foundSpin = GetSpinButtonSprite();
+                if (foundSpin != null) spinButtonSprite = foundSpin;
+            }
 
             // 1. Fullscreen Video Display (LottoVideo.mp4)
             Transform videoDisplayTrans = transform.Find("FullscreenVideoDisplay");
@@ -1379,21 +1323,9 @@ namespace LegoPuzzle.Runtime
             if (videoAspectRatioFitter == null) videoAspectRatioFitter = videoDisplayObj.AddComponent<AspectRatioFitter>();
             videoAspectRatioFitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
 
-            EnsureVideoClip();
-            if (backgroundVideoClip != null && backgroundVideoClip.width > 0 && backgroundVideoClip.height > 0)
-            {
-                videoAspectRatioFitter.aspectRatio = (float)backgroundVideoClip.width / (float)backgroundVideoClip.height;
-            }
-            else
-            {
-                videoAspectRatioFitter.aspectRatio = 16f / 9f;
-            }
-
-            if (videoPlayer == null)
-            {
-                videoPlayer = GetComponent<VideoPlayer>();
-                if (videoPlayer == null) videoPlayer = gameObject.AddComponent<VideoPlayer>();
-            }
+            videoAspectRatioFitter.aspectRatio = MenuWallpaperUtility.GetAspectRatio();
+            MenuWallpaperUtility.ApplyToRawImage(videoRawImage, videoAspectRatioFitter);
+            MenuWallpaperUtility.DisableVideoPlayback(this);
 
             // 2. Semi-transparent backdrop overlay & click-to-close button
             Transform backdropTr = transform.Find("Backdrop");
@@ -1596,42 +1528,11 @@ namespace LegoPuzzle.Runtime
             spinCostBadgeTMP.alignment = TextAlignmentOptions.Center;
             spinCostBadgeTMP.color = new Color(1f, 0.9f, 0.3f, 1f);
 
-            // 8. Close (X) Button
+            // 8. Close button removed — backdrop tap closes the panel.
             Transform closeBtnTr = cabinetCard.Find("CloseButton");
-            GameObject closeObj = closeBtnTr != null ? closeBtnTr.gameObject : new GameObject("CloseButton", typeof(RectTransform), typeof(Image), typeof(Button));
-            if (closeBtnTr == null) closeObj.transform.SetParent(cabinetCard, false);
-
-            RectTransform cRt = closeObj.GetComponent<RectTransform>();
-            cRt.anchorMin = new Vector2(0.5f, 0.5f);
-            cRt.anchorMax = new Vector2(0.5f, 0.5f);
-            cRt.pivot = new Vector2(0.5f, 0.5f);
-            cRt.anchoredPosition = new Vector2(295f, 350f);
-            cRt.sizeDelta = new Vector2(44f, 44f);
-
-            Image cImg = closeObj.GetComponent<Image>();
-            if (cImg == null) cImg = closeObj.AddComponent<Image>();
-            cImg.color = new Color(0.85f, 0.15f, 0.22f, 1f);
-
-            closeButton = closeObj.GetComponent<Button>();
-            if (closeButton == null) closeButton = closeObj.AddComponent<Button>();
-            UIButtonPressEffect.AttachTo(closeObj, 0.9f, 0.12f);
-
-            Transform xTr = closeObj.transform.Find("XText");
-            GameObject xObj = xTr != null ? xTr.gameObject : new GameObject("XText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            if (xTr == null) xObj.transform.SetParent(closeObj.transform, false);
-
-            RectTransform xRt = xObj.GetComponent<RectTransform>();
-            xRt.anchorMin = Vector2.zero;
-            xRt.anchorMax = Vector2.one;
-            xRt.sizeDelta = Vector2.zero;
-
-            var xTmp = xObj.GetComponent<TextMeshProUGUI>();
-            if (xTmp == null) xTmp = xObj.AddComponent<TextMeshProUGUI>();
-            xTmp.text = "X";
-            xTmp.fontSize = 24f;
-            xTmp.fontStyle = FontStyles.Bold;
-            xTmp.alignment = TextAlignmentOptions.Center;
-            xTmp.color = Color.white;
+            if (closeBtnTr != null)
+                closeBtnTr.gameObject.SetActive(false);
+            closeButton = null;
 
             // 9. Confetti Effect
             if (confettiEffect == null)

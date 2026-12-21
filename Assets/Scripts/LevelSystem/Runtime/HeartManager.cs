@@ -11,12 +11,40 @@ namespace LegoPuzzle.Runtime
     {
         public static HeartManager Instance { get; private set; }
 
+        public static HeartManager EnsureInstance()
+        {
+            if (Instance != null) return Instance;
+
+            HeartManager existing = FindAnyObjectByType<HeartManager>();
+            if (existing != null)
+            {
+                Instance = existing;
+                existing.PersistAcrossScenes();
+                return existing;
+            }
+
+            if (!Application.isPlaying) return null;
+
+            GameObject hmObj = new GameObject("[HeartManager]");
+            return hmObj.AddComponent<HeartManager>();
+        }
+
+        private void PersistAcrossScenes()
+        {
+            if (!Application.isPlaying) return;
+            if (transform.parent != null)
+                transform.SetParent(null);
+            DontDestroyOnLoad(gameObject);
+        }
+
         [Header("Hearts Configuration")]
         [Tooltip("Maximum capacity of hearts (default 5)")]
         [SerializeField] private int maxHearts = 5;
 
         [Tooltip("Time in minutes required to regenerate 1 heart")]
         [SerializeField] private float recoveryTimeMinutes = 15f;
+
+        public const float DefaultRecoveryTimeMinutes = 15f;
 
         [Header("Testing & Debug")]
         [Tooltip("If enabled, hearts will never deplete (cheat for testing)")]
@@ -51,10 +79,7 @@ namespace LegoPuzzle.Runtime
             }
 
             Instance = this;
-            if (transform.parent == null)
-            {
-                DontDestroyOnLoad(gameObject);
-            }
+            PersistAcrossScenes();
 
             LoadState();
             ProcessOfflineRecovery();
@@ -84,6 +109,12 @@ namespace LegoPuzzle.Runtime
             {
                 SaveState();
             }
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
         }
 
         private void OnApplicationFocus(bool hasFocus)

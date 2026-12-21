@@ -34,13 +34,14 @@ namespace LegoPuzzle.Runtime
         [SerializeField] private TMP_Text toastTMP;
 
         private Action pendingUnlock;
+        private int pendingCost = -1;
         private Coroutine animateCoroutine;
         private Coroutine shakeCoroutine;
         private Coroutine toastCoroutine;
         private bool isOpen;
 
         public bool IsOpen => isOpen && gameObject.activeInHierarchy;
-        public int UpgradeCost => Mathf.Max(0, upgradeCost);
+        public int UpgradeCost => Mathf.Max(0, pendingCost >= 0 ? pendingCost : upgradeCost);
 
         public static CityUpgradeConfirmPanel Ensure()
         {
@@ -78,6 +79,11 @@ namespace LegoPuzzle.Runtime
 
         public static void Show(string title, string description, Action onPurchasedUnlock)
         {
+            Show(title, description, -1, onPurchasedUnlock);
+        }
+
+        public static void Show(string title, string description, int cost, Action onPurchasedUnlock)
+        {
             var panel = Ensure();
             if (panel == null)
             {
@@ -86,7 +92,7 @@ namespace LegoPuzzle.Runtime
                 return;
             }
 
-            panel.Open(title, description, onPurchasedUnlock);
+            panel.Open(title, description, cost, onPurchasedUnlock);
         }
 
         public static void HideIfOpen()
@@ -118,19 +124,26 @@ namespace LegoPuzzle.Runtime
 
         public void Open(string title, string description, Action onPurchasedUnlock)
         {
+            Open(title, description, -1, onPurchasedUnlock);
+        }
+
+        public void Open(string title, string description, int cost, Action onPurchasedUnlock)
+        {
             EnsureUIHierarchy();
             BindButtons();
 
             pendingUnlock = onPurchasedUnlock;
+            pendingCost = cost;
 
+            int displayCost = UpgradeCost;
             if (titleTMP != null)
                 titleTMP.text = string.IsNullOrEmpty(title) ? "UPGRADE" : title;
             if (descriptionTMP != null)
                 descriptionTMP.text = string.IsNullOrEmpty(description)
-                    ? $"Spend {UpgradeCost} gems to unlock."
+                    ? $"Spend {displayCost} gems to unlock."
                     : description;
             if (costTMP != null)
-                costTMP.text = UpgradeCost.ToString();
+                costTMP.text = displayCost.ToString();
 
             HideToast();
             gameObject.SetActive(true);
@@ -144,6 +157,7 @@ namespace LegoPuzzle.Runtime
         public void Close()
         {
             pendingUnlock = null;
+            pendingCost = -1;
             HideToast();
 
             if (!gameObject.activeInHierarchy)

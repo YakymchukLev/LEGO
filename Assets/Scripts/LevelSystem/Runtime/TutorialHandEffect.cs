@@ -18,6 +18,7 @@ namespace LegoPuzzle.Runtime
         public static IReadOnlyList<TutorialHandEffect> ActiveInstances => activeInstances;
 
         private LegoPieceView targetPiece;
+        public LegoPieceView TargetPiece => targetPiece;
         private Vector2Int moveDelta;
         private float cellSize;
         private GameObject handObject;

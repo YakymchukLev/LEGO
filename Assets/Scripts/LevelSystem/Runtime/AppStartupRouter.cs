@@ -6,7 +6,7 @@ namespace LegoPuzzle.Runtime
     /// <summary>
     /// Cold-start routing: first launch and early progress (levels 1–5) open Game directly.
     /// After the player advances past level 5, Menu remains the entry scene.
-    /// Only runs once per app session so Pause → Menu still works on early levels.
+    /// Only runs once per app session (Pause → Menu is blocked on levels 1–5 in LevelLoader).
     /// </summary>
     public static class AppStartupRouter
     {
@@ -53,6 +53,16 @@ namespace LegoPuzzle.Runtime
         {
             int levelNumber = GetPlayerLevelNumber();
             return levelNumber <= EarlyProgressMaxLevelNumber;
+        }
+
+        /// <summary>
+        /// Pause / menu exit is disabled on levels 1–5 during play. After clearing level 5, menu is allowed.
+        /// </summary>
+        public static bool CanExitActiveLevelToMenu(int levelNumber, bool levelJustWon = false)
+        {
+            if (levelNumber > EarlyProgressMaxLevelNumber)
+                return true;
+            return levelJustWon && levelNumber >= EarlyProgressMaxLevelNumber;
         }
 
         private static int GetPlayerLevelNumber()

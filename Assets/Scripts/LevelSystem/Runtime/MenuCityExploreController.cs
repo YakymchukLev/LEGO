@@ -174,14 +174,27 @@ namespace LegoPuzzle.Runtime
 
             Camera cam = Camera.main;
             if (cam == null)
-                cam = FindAnyObjectByType<Camera>(FindObjectsInactive.Exclude);
+                cam = SceneLookup.Find<Camera>();
             cameraRig = MenuCityCameraRig.EnsureOn(cam);
+        }
+
+        private static void ApplyExploreButtonSpriteProportions(Button button)
+        {
+            if (button == null) return;
+
+            Image img = button.GetComponent<Image>();
+            if (img == null) return;
+
+            img.preserveAspect = true;
+            img.type = Image.Type.Simple;
         }
 
         private void WireButtons()
         {
             if (exploreButton != null)
             {
+                ApplyExploreButtonSpriteProportions(exploreButton);
+
                 exploreButton.onClick.RemoveListener(EnterExploreMode);
                 exploreButton.onClick.AddListener(EnterExploreMode);
             }
@@ -691,7 +704,7 @@ namespace LegoPuzzle.Runtime
 
         private static void SetCityUpgradeButtonsVisible(bool visible)
         {
-            var city = FindAnyObjectByType<CityDistrictProgressController>(FindObjectsInactive.Include);
+            var city = SceneLookup.Find<CityDistrictProgressController>(true);
             if (city != null)
                 city.SetUpgradeButtonsVisible(visible);
         }

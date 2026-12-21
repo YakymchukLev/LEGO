@@ -239,8 +239,10 @@ namespace LegoPuzzle.Runtime
             if (instance == null)
             {
                 instance = this;
-                if (Application.isPlaying && transform.parent == null)
+                if (Application.isPlaying)
                 {
+                    if (transform.parent != null)
+                        transform.SetParent(null);
                     DontDestroyOnLoad(gameObject);
                 }
 
@@ -312,8 +314,6 @@ namespace LegoPuzzle.Runtime
                 }
                 File.Move(tempPath, filePath);
 
-                SyncToLegacyPlayerPrefs();
-
                 OnSaved?.Invoke(Data);
                 return true;
             }
@@ -366,7 +366,6 @@ namespace LegoPuzzle.Runtime
                             Data = new GameSaveData();
                         }
                         Debug.Log($"<color=green>[SaveDataService] Успішно завантажено збереження (Рівень: {Data.currentLevelIndex + 1}, Монети: {Data.coins}, Геми: {Data.gems}, Серця: {Data.hearts})</color>");
-                        SyncToLegacyPlayerPrefs();
                         OnLoaded?.Invoke(Data);
                         return true;
                     }
@@ -374,15 +373,7 @@ namespace LegoPuzzle.Runtime
                     {
                         Debug.LogWarning($"<color=red>[SaveDataService] ПОМИЛКА ЦІЛІСНОСТІ! Хеш-сума сейву не збігається (можлива модифікація файлу). Очікувалось: {expectedHash}, Отримано: {container.hash}</color>");
                         BackupCorruptedFile(filePath);
-
-                        if (HasLegacyPlayerPrefs())
-                        {
-                            Data = MigrateFromLegacyPlayerPrefs();
-                        }
-                        else
-                        {
-                            Data = new GameSaveData();
-                        }
+                        Data = new GameSaveData();
                         Save();
                         OnLoaded?.Invoke(Data);
                         return false;

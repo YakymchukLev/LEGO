@@ -101,15 +101,7 @@ namespace LegoPuzzle.Runtime
         {
             if (!Application.isPlaying) return;
 
-            if (HeartManager.Instance == null)
-            {
-                HeartManager existing = FindAnyObjectByType<HeartManager>();
-                if (existing == null)
-                {
-                    GameObject hmObj = new GameObject("[HeartManager]");
-                    hmObj.AddComponent<HeartManager>();
-                }
-            }
+            HeartManager.EnsureInstance();
         }
 
         private void BindEvents()

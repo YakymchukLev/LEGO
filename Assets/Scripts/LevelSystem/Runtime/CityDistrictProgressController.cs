@@ -80,10 +80,29 @@ namespace LegoPuzzle.Runtime
         private bool carsUnlocked;
         private bool initialized;
         private static readonly Color RoadFoundationColor = new Color(0.62f, 0.62f, 0.58f, 1f);
+        private static Material sharedRoadFoundationMaterial;
+        private static Sprite cachedUpgradeButtonSprite;
+        private static Texture2D fallbackPuffTexture;
+        private static Material mobilePoofMaterial;
+        private const string SectorBuildVfxResourcesPath = "VFX/CFXR Magic Poof";
+        private const string MobilePoofMaterialResourcesPath = "Materials/SectorBuildVfxFallback";
+        private const string UpgradeButtonAtlasPath = "Assets/300Mind/2D Game UI Kit/Sprites/UI-pack_Sprite_1.png";
+        private const string UpgradeButtonSpriteName = "UI-pack_Sprite_1_8";
+
+        // CITY upgrade gem prices (Roads → sectors 1..13 → Cars).
+        private const int RoadsUpgradeCost = 5;
+        private const int CarsUpgradeCost = 30;
+        private static readonly int[] SectorUpgradeCosts =
+        {
+            8, 10, 12, 14,   // 1-4  warm-up
+            16, 18, 20, 22,  // 5-8  mid
+            25, 28, 32, 36,  // 9-12 noticeable
+            45               // 13 hero
+        };
 
         public static CityDistrictProgressController EnsureInScene()
         {
-            var existing = FindAnyObjectByType<CityDistrictProgressController>(FindObjectsInactive.Include);
+            var existing = SceneLookup.Find<CityDistrictProgressController>(true);
             if (existing != null)
             {
                 existing.Initialize();
@@ -309,7 +328,7 @@ namespace LegoPuzzle.Runtime
 
         private void SyncUpgradeButtonsToExploreMode()
         {
-            var explore = FindAnyObjectByType<MenuCityExploreController>(FindObjectsInactive.Include);
+            var explore = SceneLookup.Find<MenuCityExploreController>(true);
             SetUpgradeButtonsVisible(explore != null && explore.IsExploreActive);
         }
 
@@ -498,9 +517,60 @@ namespace LegoPuzzle.Runtime
 
             Renderer padRenderer = pad.GetComponent<Renderer>();
             if (padRenderer != null)
-                padRenderer.material.color = RoadFoundationColor;
+                ApplyRoadFoundationMaterial(padRenderer);
 
             roadFoundationUnderlays.Add(pad);
+        }
+
+        private static void ApplyRoadFoundationMaterial(Renderer padRenderer)
+        {
+            if (padRenderer == null) return;
+
+            // CreatePrimitive defaults to Built-in Standard, which is often stripped on URP Android → magenta.
+            Material mat = GetOrCreateRoadFoundationMaterial();
+            if (mat != null)
+                padRenderer.sharedMaterial = mat;
+
+            MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+            padRenderer.GetPropertyBlock(mpb);
+            mpb.SetColor("_BaseColor", RoadFoundationColor);
+            mpb.SetColor("_Color", RoadFoundationColor);
+            padRenderer.SetPropertyBlock(mpb);
+        }
+
+        private static Material GetOrCreateRoadFoundationMaterial()
+        {
+            if (sharedRoadFoundationMaterial != null) return sharedRoadFoundationMaterial;
+
+            Material source = Resources.Load<Material>("Materials/RoadFoundationMaterial");
+            if (source != null)
+            {
+                sharedRoadFoundationMaterial = new Material(source)
+                {
+                    name = "RoadFoundation_Runtime",
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+            }
+            else
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Lit")
+                            ?? Shader.Find("Universal Render Pipeline/Simple Lit")
+                            ?? Shader.Find("Sprites/Default")
+                            ?? Shader.Find("Standard");
+                if (sh == null) return null;
+
+                sharedRoadFoundationMaterial = new Material(sh)
+                {
+                    name = "RoadFoundation_Runtime",
+                    color = RoadFoundationColor,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+            }
+            if (sharedRoadFoundationMaterial.HasProperty("_BaseColor"))
+                sharedRoadFoundationMaterial.SetColor("_BaseColor", RoadFoundationColor);
+            if (sharedRoadFoundationMaterial.HasProperty("_Color"))
+                sharedRoadFoundationMaterial.SetColor("_Color", RoadFoundationColor);
+            return sharedRoadFoundationMaterial;
         }
 
         private void RebuildBuildingBoundsAndOrientation()
@@ -904,9 +974,30 @@ namespace LegoPuzzle.Runtime
             btnRt.offsetMax = Vector2.zero;
 
             image = btnGo.GetComponent<Image>();
-            image.color = color;
+            Sprite upgradeSprite = GetUpgradeButtonSprite();
+            if (upgradeSprite != null)
+            {
+                image.sprite = upgradeSprite;
+                image.type = Image.Type.Simple;
+                image.preserveAspect = true;
+                // Keep the authored blue circle look; labels differentiate sectors/roads/cars.
+                image.color = Color.white;
+            }
+            else
+            {
+                image.color = color;
+            }
 
             button = btnGo.GetComponent<Button>();
+            button.targetGraphic = image;
+            button.transition = Selectable.Transition.ColorTint;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.92f, 0.95f, 1f, 1f);
+            colors.pressedColor = new Color(0.78f, 0.84f, 0.95f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(0.65f, 0.65f, 0.7f, 0.7f);
+            button.colors = colors;
             button.onClick.AddListener(() =>
             {
                 if (GameSettingsManager.HasInstance)
@@ -926,11 +1017,26 @@ namespace LegoPuzzle.Runtime
             tmp.text = label;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.fontStyle = FontStyles.Bold;
+            tmp.enableWordWrapping = false;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = 18f;
+            tmp.fontSizeMax = 42f;
             tmp.fontSize = 42f;
             tmp.color = Color.white;
             tmp.raycastTarget = false;
             TMP_FontAsset font = MenuSettingsPanel.GetGameFontAsset();
             if (font != null) tmp.font = font;
+        }
+
+        private static Sprite GetUpgradeButtonSprite()
+        {
+            if (cachedUpgradeButtonSprite != null) return cachedUpgradeButtonSprite;
+
+            // Exact name first — Resources/Sprites/UI-pack_Sprite_1_8 for Android.
+            cachedUpgradeButtonSprite = MenuSettingsPanel.LoadAtlasSprite(
+                UpgradeButtonAtlasPath, UpgradeButtonSpriteName);
+            return cachedUpgradeButtonSprite;
         }
 
         private static void DestroyImmediateSafe(GameObject go)
@@ -1089,11 +1195,12 @@ namespace LegoPuzzle.Runtime
             string label = districts[index] != null && !string.IsNullOrEmpty(districts[index].label)
                 ? districts[index].label
                 : (index + 1).ToString();
-            int cost = GetUpgradeConfirmCost();
+            int cost = GetSectorUpgradeCost(index);
 
             CityUpgradeConfirmPanel.Show(
                 title: $"SECTOR {label}",
                 description: $"Spend {cost} gems to build this sector.",
+                cost: cost,
                 onPurchasedUnlock: () => ToggleDistrict(index));
         }
 
@@ -1101,10 +1208,11 @@ namespace LegoPuzzle.Runtime
         {
             if (roadsUnlocked) return;
 
-            int cost = GetUpgradeConfirmCost();
+            int cost = RoadsUpgradeCost;
             CityUpgradeConfirmPanel.Show(
                 title: "ROADS",
                 description: $"Spend {cost} gems to unlock city roads.",
+                cost: cost,
                 onPurchasedUnlock: UnlockRoads);
         }
 
@@ -1112,17 +1220,20 @@ namespace LegoPuzzle.Runtime
         {
             if (!roadsUnlocked || carsUnlocked || !AreAllDistrictsUnlocked()) return;
 
-            int cost = GetUpgradeConfirmCost();
+            int cost = CarsUpgradeCost;
             CityUpgradeConfirmPanel.Show(
                 title: "CARS",
                 description: $"Spend {cost} gems to unlock city traffic.",
+                cost: cost,
                 onPurchasedUnlock: UnlockCars);
         }
 
-        private static int GetUpgradeConfirmCost()
+        private static int GetSectorUpgradeCost(int index)
         {
-            var panel = CityUpgradeConfirmPanel.Ensure();
-            return panel != null ? panel.UpgradeCost : 10;
+            if (index < 0) return SectorUpgradeCosts[0];
+            if (index >= SectorUpgradeCosts.Length)
+                return SectorUpgradeCosts[SectorUpgradeCosts.Length - 1];
+            return SectorUpgradeCosts[index];
         }
 
         public void ToggleDistrict(int index)
@@ -1142,18 +1253,23 @@ namespace LegoPuzzle.Runtime
         private void EnsureSectorBuildVfxPrefab()
         {
             if (sectorBuildVfxPrefab != null) return;
+
+            // Player builds cannot use AssetDatabase — load from Resources first.
+            sectorBuildVfxPrefab = Resources.Load<GameObject>(SectorBuildVfxResourcesPath);
+
 #if UNITY_EDITOR
-            sectorBuildVfxPrefab =
-                UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(SectorBuildVfxAssetPath);
+            if (sectorBuildVfxPrefab == null)
+            {
+                sectorBuildVfxPrefab =
+                    UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(SectorBuildVfxAssetPath);
+            }
 #endif
             if (sectorBuildVfxPrefab == null)
-                Debug.LogWarning("[CityDistricts] CFXR Magic Poof prefab missing. Assign sectorBuildVfxPrefab.");
+                Debug.LogWarning("[CityDistricts] CFXR Magic Poof prefab missing. Assign sectorBuildVfxPrefab or place it at Resources/VFX/CFXR Magic Poof.");
         }
 
         private void PlaySectorBuildVfx(int index)
         {
-            EnsureSectorBuildVfxPrefab();
-            if (sectorBuildVfxPrefab == null) return;
             if (!TryGetSectorFootprint(index, out Vector3 center, out Vector2 sizeXZ, out float topY)) return;
 
             float footprint = Mathf.Max(sizeXZ.x, sizeXZ.y);
@@ -1165,9 +1281,13 @@ namespace LegoPuzzle.Runtime
             float y = topY + sectorVfxHeightPadding;
             Vector3 pos = new Vector3(center.x, y, center.z);
 
-            GameObject vfx = Instantiate(sectorBuildVfxPrefab, pos, Quaternion.identity, cityRoot);
-            vfx.name = "SectorBuildVfx_" + (index + 1);
-            vfx.transform.localScale = Vector3.one * scale;
+            // Same poof on Editor, PC and mobile so CITY upgrades look identical.
+            SpawnMobileFallbackPoof(pos, scale * 0.55f, index);
+        }
+
+        private void ConfigureSpawnedVfx(GameObject vfx)
+        {
+            if (vfx == null) return;
 
             ParticleSystem[] systems = vfx.GetComponentsInChildren<ParticleSystem>(true);
             for (int i = 0; i < systems.Length; i++)
@@ -1176,28 +1296,157 @@ namespace LegoPuzzle.Runtime
                 if (ps == null) continue;
                 var main = ps.main;
                 main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                main.useUnscaledTime = true;
 
                 ParticleSystemRenderer psRenderer = ps.GetComponent<ParticleSystemRenderer>();
                 if (psRenderer != null)
                 {
                     psRenderer.sortingOrder = sectorVfxSortingOrder;
-                    // Bias sorting so transparent particles win against nearby opaque meshes.
                     psRenderer.sortingFudge = -1000f;
                 }
 
-                if (!ps.isPlaying)
-                    ps.Play(true);
+                ps.Clear(true);
+                ps.Play(true);
             }
 
-            // Also bump any Mesh/Trail renderers on the FX prefab.
             Renderer[] renderers = vfx.GetComponentsInChildren<Renderer>(true);
             for (int i = 0; i < renderers.Length; i++)
             {
                 if (renderers[i] != null)
                     renderers[i].sortingOrder = sectorVfxSortingOrder;
             }
+        }
 
-            Destroy(vfx, Mathf.Max(1f, sectorVfxLifetime));
+        private void SpawnMobileFallbackPoof(Vector3 pos, float scale, int index)
+        {
+            GameObject go = new GameObject("SectorBuildVfxFallback_" + (index + 1));
+            go.transform.SetParent(cityRoot, true);
+            go.transform.position = pos;
+            go.transform.localScale = Vector3.one * Mathf.Max(0.5f, scale);
+
+            ParticleSystem ps = go.AddComponent<ParticleSystem>();
+            // AddComponent starts playback immediately. Duration cannot change while it is playing.
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.duration = 0.6f;
+            main.startLifetime = 0.7f;
+            main.startSpeed = 4.5f;
+            main.startSize = 1.4f;
+            main.startColor = new Color(1f, 0.92f, 0.55f, 1f);
+            main.gravityModifier = 0.15f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.useUnscaledTime = true;
+            main.maxParticles = 48;
+
+            var emission = ps.emission;
+            emission.rateOverTime = 0f;
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 28) });
+
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = 0.6f;
+
+            var colorOverLifetime = ps.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            Gradient grad = new Gradient();
+            grad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(1f, 0.95f, 0.55f), 0f),
+                    new GradientColorKey(new Color(1f, 0.55f, 0.15f), 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(1f, 0f),
+                    new GradientAlphaKey(0f, 1f)
+                });
+            colorOverLifetime.color = grad;
+
+            var sizeOverLifetime = ps.sizeOverLifetime;
+            sizeOverLifetime.enabled = true;
+            sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.15f));
+
+            ParticleSystemRenderer psRenderer = go.GetComponent<ParticleSystemRenderer>();
+            if (psRenderer != null)
+            {
+                psRenderer.sortingOrder = sectorVfxSortingOrder;
+                psRenderer.renderMode = ParticleSystemRenderMode.Billboard;
+                Material mat = GetMobilePoofMaterial();
+                if (mat != null)
+                    psRenderer.sharedMaterial = mat;
+            }
+
+            ps.Play(true);
+            Destroy(go, 2.2f);
+        }
+
+        private static Material GetMobilePoofMaterial()
+        {
+            if (mobilePoofMaterial != null)
+                return mobilePoofMaterial;
+
+            Material source = Resources.Load<Material>(MobilePoofMaterialResourcesPath);
+            if (source != null)
+            {
+                mobilePoofMaterial = new Material(source) { name = "SectorBuildVfxFallback_Runtime" };
+                return mobilePoofMaterial;
+            }
+
+            Shader sh = Shader.Find("Mobile/Particles/Alpha Blended")
+                        ?? Shader.Find("Mobile/Particles/Additive")
+                        ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                        ?? Shader.Find("Particles/Standard Unlit")
+                        ?? Shader.Find("Legacy Shaders/Particles/Additive");
+            if (sh == null)
+                return null;
+
+            mobilePoofMaterial = new Material(sh) { name = "SectorBuildVfxFallback_Runtime" };
+            Texture2D puff = GetOrCreateFallbackPuffTexture();
+            if (mobilePoofMaterial.HasProperty("_BaseMap")) mobilePoofMaterial.SetTexture("_BaseMap", puff);
+            if (mobilePoofMaterial.HasProperty("_MainTex")) mobilePoofMaterial.SetTexture("_MainTex", puff);
+            if (mobilePoofMaterial.HasProperty("_BaseColor")) mobilePoofMaterial.SetColor("_BaseColor", Color.white);
+            if (mobilePoofMaterial.HasProperty("_Color")) mobilePoofMaterial.SetColor("_Color", Color.white);
+            return mobilePoofMaterial;
+        }
+
+        private static Texture2D GetOrCreateFallbackPuffTexture()
+        {
+            if (fallbackPuffTexture != null) return fallbackPuffTexture;
+
+            fallbackPuffTexture = Resources.Load<Texture2D>("Sprites/SectorBuildVfxPuff");
+            if (fallbackPuffTexture != null) return fallbackPuffTexture;
+
+            const int size = 64;
+            fallbackPuffTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "SectorBuildVfxFallback_Puff",
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            Color[] pixels = new Color[size * size];
+            float center = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - center) / center;
+                    float dy = (y - center) / center;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float alpha = Mathf.Clamp01(1f - d);
+                    alpha *= alpha;
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            fallbackPuffTexture.SetPixels(pixels);
+            fallbackPuffTexture.Apply(false, true);
+            return fallbackPuffTexture;
         }
 
         private bool TryGetSectorFootprint(int index, out Vector3 center, out Vector2 sizeXZ, out float topY)

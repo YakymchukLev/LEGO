@@ -8,7 +8,7 @@ namespace LegoPuzzle.Runtime
 {
     /// <summary>
     /// Full-screen Video Panel in the Menu scene.
-    /// Plays BackGroundVideo.mp4 across the entire screen (like in Game scene).
+    /// Full-screen shop overlay with the same static wallpaper as the Menu scene.
     /// - Opened via the Shop kiosk button on DownPanel.
     /// - Closed via the 'Main Menu Button' (home icon) on DownPanel.
     /// - Features juicy, smooth cinematic transitions (scale & fade).
@@ -104,8 +104,7 @@ namespace LegoPuzzle.Runtime
                 Instance = this;
             }
 
-            EnsureVideoClip();
-            EnsureRenderTexture();
+            SetupStaticBackground();
             HookButtons();
         }
 
@@ -123,10 +122,7 @@ namespace LegoPuzzle.Runtime
             isClosing = false;
             isOpen = false;
 
-            if (videoPlayer != null && videoPlayer.isPlaying)
-            {
-                videoPlayer.Pause();
-            }
+            MenuWallpaperUtility.DisableVideoPlayback(this);
         }
 
         private void OnDestroy()
@@ -191,7 +187,7 @@ namespace LegoPuzzle.Runtime
                 if (dp != null) return dp;
             }
 
-            var anyCanvas = FindAnyObjectByType<Canvas>();
+            var anyCanvas = SceneLookup.FindCanvas();
             if (anyCanvas != null)
             {
                 Transform dp = anyCanvas.transform.Find("DownPanel");
@@ -261,8 +257,7 @@ namespace LegoPuzzle.Runtime
             isClosing = false;
 
             gameObject.SetActive(true);
-            EnsureRenderTexture();
-            StartVideoPlayback();
+            SetupStaticBackground();
 
             if (animateCoroutine != null) StopCoroutine(animateCoroutine);
             animateCoroutine = StartCoroutine(AnimateOpenRoutine());
@@ -348,10 +343,7 @@ namespace LegoPuzzle.Runtime
                 yield return null;
             }
 
-            if (videoPlayer != null && videoPlayer.isPlaying)
-            {
-                videoPlayer.Pause();
-            }
+            MenuWallpaperUtility.DisableVideoPlayback(this);
 
             canvasGroup.alpha = 0f;
             canvasGroup.blocksRaycasts = false;
@@ -366,51 +358,13 @@ namespace LegoPuzzle.Runtime
             animateCoroutine = null;
         }
 
-        #region Video Playback Handling
+        #region Static wallpaper background
 
-        private void EnsureVideoClip()
+        private void SetupStaticBackground()
         {
-            if (videoClip == null)
-            {
-#if UNITY_EDITOR
-                videoClip = UnityEditor.AssetDatabase.LoadAssetAtPath<VideoClip>("Assets/Sprites/BackGroundVideo.mp4");
-#endif
-            }
-        }
-
-        private void EnsureRenderTexture()
-        {
-            int width = 1920;
-            int height = 1080;
-
-            if (videoClip != null && videoClip.width > 0 && videoClip.height > 0)
-            {
-                width = (int)videoClip.width;
-                height = (int)videoClip.height;
-            }
-
-            if (videoRenderTexture == null || !videoRenderTexture.IsCreated() || videoRenderTexture.width != width || videoRenderTexture.height != height)
-            {
-                ReleaseRenderTexture();
-
-                videoRenderTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
-                {
-                    name = "MenuShopFullscreenVideo_RT",
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp
-                };
-                videoRenderTexture.Create();
-            }
-
-            if (videoPlayer != null)
-            {
-                videoPlayer.targetTexture = videoRenderTexture;
-            }
-
-            if (videoRawImage != null)
-            {
-                videoRawImage.texture = videoRenderTexture;
-            }
+            MenuWallpaperUtility.ApplyToRawImage(videoRawImage, aspectRatioFitter);
+            MenuWallpaperUtility.DisableVideoPlayback(this);
+            ReleaseRenderTexture();
         }
 
         private void ReleaseRenderTexture()
@@ -418,82 +372,13 @@ namespace LegoPuzzle.Runtime
             if (videoRenderTexture != null)
             {
                 if (videoRenderTexture.IsCreated())
-                {
                     videoRenderTexture.Release();
-                }
                 if (Application.isPlaying)
-                {
                     Destroy(videoRenderTexture);
-                }
                 else
-                {
                     DestroyImmediate(videoRenderTexture);
-                }
                 videoRenderTexture = null;
             }
-        }
-
-        private void StartVideoPlayback()
-        {
-            if (videoPlayer == null) return;
-
-            videoPlayer.clip = videoClip;
-            videoPlayer.renderMode = VideoRenderMode.RenderTexture;
-            videoPlayer.targetTexture = videoRenderTexture;
-            videoPlayer.isLooping = true;
-            videoPlayer.playOnAwake = false;
-
-            if (muteAudio)
-            {
-                videoPlayer.audioOutputMode = VideoAudioOutputMode.None;
-            }
-            else
-            {
-                videoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
-                videoPlayer.SetDirectAudioVolume(0, audioVolume);
-            }
-
-            if (!videoPlayer.isPlaying)
-            {
-                videoPlayer.Play();
-            }
-
-            if (videoRawImage != null)
-            {
-                if (videoFadeCoroutine != null) StopCoroutine(videoFadeCoroutine);
-                videoFadeCoroutine = StartCoroutine(VideoFadeInRoutine());
-            }
-        }
-
-        private IEnumerator VideoFadeInRoutine()
-        {
-            if (videoRawImage == null) yield break;
-
-            videoRawImage.color = new Color(0f, 0f, 0f, 0f);
-
-            float waitTimer = 0f;
-            while (videoPlayer != null && !videoPlayer.isPlaying && waitTimer < 0.4f)
-            {
-                waitTimer += Time.unscaledDeltaTime;
-                yield return null;
-            }
-
-            float elapsed = 0f;
-            float duration = 0.20f;
-
-            while (elapsed < duration)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                float t = Mathf.Clamp01(elapsed / duration);
-                if (videoRawImage != null)
-                {
-                    videoRawImage.color = Color.Lerp(new Color(0f, 0f, 0f, 0f), Color.white, t);
-                }
-                yield return null;
-            }
-
-            if (videoRawImage != null) videoRawImage.color = Color.white;
-            videoFadeCoroutine = null;
         }
 
         #endregion
@@ -567,27 +452,10 @@ namespace LegoPuzzle.Runtime
             if (aspectRatioFitter == null) aspectRatioFitter = videoDisplayObj.AddComponent<AspectRatioFitter>();
             aspectRatioFitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
 
-            EnsureVideoClip();
-            if (videoClip != null && videoClip.width > 0 && videoClip.height > 0)
-            {
-                aspectRatioFitter.aspectRatio = (float)videoClip.width / (float)videoClip.height;
-            }
-            else
-            {
-                aspectRatioFitter.aspectRatio = 16f / 9f;
-            }
+            aspectRatioFitter.aspectRatio = MenuWallpaperUtility.GetAspectRatio();
 
-            // VideoPlayer
-            if (videoPlayer == null)
-            {
-                videoPlayer = GetComponent<VideoPlayer>();
-                if (videoPlayer == null) videoPlayer = gameObject.AddComponent<VideoPlayer>();
-            }
-
-            videoPlayer.playOnAwake = false;
-            videoPlayer.isLooping = true;
-            videoPlayer.renderMode = VideoRenderMode.RenderTexture;
-            videoPlayer.clip = videoClip;
+            MenuWallpaperUtility.ApplyToRawImage(videoRawImage, aspectRatioFitter);
+            MenuWallpaperUtility.DisableVideoPlayback(this);
         }
 
         #endregion

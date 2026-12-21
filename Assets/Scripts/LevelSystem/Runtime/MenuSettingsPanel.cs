@@ -1124,6 +1124,8 @@ namespace LegoPuzzle.Runtime
                     if (rpb != null) resetProgressBtn = rpb.GetComponent<Button>();
                 }
 
+                EnsureSettingsTitle(dialogCard);
+
                 if (confirmationCard == null)
                 {
                     Transform conf = dialogCard.Find("ConfirmationDialog");
@@ -1147,6 +1149,74 @@ namespace LegoPuzzle.Runtime
                     }
                 }
             }
+        }
+
+        private static void EnsureSettingsTitle(Transform dialogCard)
+        {
+            if (dialogCard == null) return;
+
+            Transform upperTr = dialogCard.Find("Upper Panel");
+            if (upperTr == null) upperTr = dialogCard.Find("Title");
+            if (upperTr == null) upperTr = dialogCard.Find("SettingsTitle");
+
+            TMP_FontAsset font = GetGameFontAsset();
+
+            if (upperTr == null)
+            {
+                GameObject upperObj = new GameObject("Upper Panel", typeof(RectTransform));
+                upperObj.transform.SetParent(dialogCard, false);
+                // Keep title above rows but below close button visuals.
+                upperObj.transform.SetSiblingIndex(0);
+
+                RectTransform upperRt = upperObj.GetComponent<RectTransform>();
+                upperRt.anchorMin = new Vector2(0.5f, 1f);
+                upperRt.anchorMax = new Vector2(0.5f, 1f);
+                upperRt.pivot = new Vector2(0.5f, 0.5f);
+                upperRt.anchoredPosition = new Vector2(0f, -36f);
+                upperRt.sizeDelta = new Vector2(420f, 64f);
+
+                GameObject titleObj = new GameObject("Title", typeof(RectTransform));
+                titleObj.transform.SetParent(upperObj.transform, false);
+                RectTransform titleRt = titleObj.GetComponent<RectTransform>();
+                titleRt.anchorMin = Vector2.zero;
+                titleRt.anchorMax = Vector2.one;
+                titleRt.offsetMin = Vector2.zero;
+                titleRt.offsetMax = Vector2.zero;
+
+                TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
+                titleTMP.text = "SETTINGS";
+                titleTMP.fontSize = 44f;
+                titleTMP.fontStyle = FontStyles.Bold;
+                titleTMP.alignment = TextAlignmentOptions.Center;
+                titleTMP.color = Color.white;
+                titleTMP.raycastTarget = false;
+                if (font != null) titleTMP.font = font;
+                return;
+            }
+
+            TMP_Text existingTitle = upperTr.GetComponentInChildren<TMP_Text>(true);
+            if (existingTitle == null)
+            {
+                GameObject titleObj = new GameObject("Title", typeof(RectTransform));
+                titleObj.transform.SetParent(upperTr, false);
+                RectTransform titleRt = titleObj.GetComponent<RectTransform>();
+                titleRt.anchorMin = Vector2.zero;
+                titleRt.anchorMax = Vector2.one;
+                titleRt.offsetMin = Vector2.zero;
+                titleRt.offsetMax = Vector2.zero;
+                existingTitle = titleObj.AddComponent<TextMeshProUGUI>();
+            }
+
+            if (string.IsNullOrWhiteSpace(existingTitle.text))
+                existingTitle.text = "SETTINGS";
+            existingTitle.fontSize = Mathf.Max(existingTitle.fontSize, 44f);
+            existingTitle.fontStyle = FontStyles.Bold;
+            existingTitle.alignment = TextAlignmentOptions.Center;
+            if (existingTitle.color.a < 0.05f)
+                existingTitle.color = Color.white;
+            if (font != null && existingTitle.font == null)
+                existingTitle.font = font;
+            upperTr.gameObject.SetActive(true);
         }
 
         private void HookToggleRow(string rowName, ref Button btn, ref Image bg, ref RectTransform knob, ref TMP_Text stateTMP)
@@ -1176,20 +1246,31 @@ namespace LegoPuzzle.Runtime
 
         public static Sprite LoadAtlasSprite(string atlasPath, string spriteName)
         {
+            if (string.IsNullOrEmpty(spriteName)) return null;
+
+            // Player builds: Resources copy by exact sprite name (e.g. UI-pack_Sprite_1_8).
+            Sprite fromResources = Resources.Load<Sprite>("Sprites/" + spriteName);
+            if (fromResources != null) return fromResources;
+            fromResources = Resources.Load<Sprite>(spriteName);
+            if (fromResources != null) return fromResources;
+
 #if UNITY_EDITOR
-            var allAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(atlasPath);
-            if (allAssets != null)
+            if (!string.IsNullOrEmpty(atlasPath))
             {
-                foreach (var a in allAssets)
+                var allAssets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(atlasPath);
+                if (allAssets != null)
                 {
-                    if (a is Sprite s && s.name == spriteName) return s;
+                    foreach (var a in allAssets)
+                    {
+                        if (a is Sprite s && s.name == spriteName) return s;
+                    }
                 }
             }
 #endif
             var allSprites = Resources.FindObjectsOfTypeAll<Sprite>();
             foreach (var s in allSprites)
             {
-                if (s.name == spriteName) return s;
+                if (s != null && s.name == spriteName) return s;
             }
             return null;
         }
