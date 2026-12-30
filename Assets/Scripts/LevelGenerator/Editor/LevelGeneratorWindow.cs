@@ -66,6 +66,10 @@ namespace LegoPuzzle.Editor
         private bool showBatchMechanicsFoldout = true;
         private bool showSolutionTrace = false;
         private float previewCellSize = LevelGridRenderer.DEFAULT_CELL_SIZE;
+        private bool studioUnlimitedTime = false;
+        private float studioTimeBudgetSeconds = 120f;
+        private bool batchUnlimitedTime = true;
+        private float batchTimeBudgetSeconds = 90f;
 
         [MenuItem("Tools/LEGO Level Generator/Відкрити вікно генератора", false, 10)]
         public static void ShowWindow()
@@ -92,28 +96,41 @@ namespace LegoPuzzle.Editor
             Debug.Log("<color=cyan>=== Початок тестування генератора рівнів для всіх складностей ===</color>");
             int successCount = 0;
 
-            for (int i = 0; i < tiers.Length; i++)
+            try
             {
-                var tier = tiers[i];
-                var settings = LegoLevelGenerator.GetSettingsForDifficulty(tier, i + 1);
-                var res = LegoLevelGenerator.GenerateLevel(settings);
-                if (res.success)
+                for (int i = 0; i < tiers.Length; i++)
                 {
-                    successCount++;
-                    int frozen = 0;
-                    if (res.levelData.pieces != null)
+                    var tier = tiers[i];
+                    var settings = LegoLevelGenerator.GetSettingsForDifficulty(tier, i + 1);
+                    var res = LegoLevelGenerator.GenerateLevel(
+                        settings,
+                        (p, status) => EditorUtility.DisplayCancelableProgressBar(
+                            "Тест складностей",
+                            $"{tier}: {status}",
+                            p),
+                        LegoLevelGenerator.GetDefaultTimeBudgetSeconds(settings));
+                    if (res.success)
                     {
-                        foreach (var p in res.levelData.pieces)
+                        successCount++;
+                        int frozen = 0;
+                        if (res.levelData.pieces != null)
                         {
-                            if (p != null && p.IsFrozen) frozen++;
+                            foreach (var p in res.levelData.pieces)
+                            {
+                                if (p != null && p.IsFrozen) frozen++;
+                            }
                         }
+                        Debug.Log($"<color=green>✓ {tier}: Успішно згенеровано! (Ходів: {res.solverResult.optimalMoves}, Деталей: {res.levelData.pieces.Count}, ❄ Заморожених: {frozen})</color>");
                     }
-                    Debug.Log($"<color=green>✓ {tier}: Успішно згенеровано! (Ходів: {res.solverResult.optimalMoves}, Деталей: {res.levelData.pieces.Count}, ❄ Заморожених: {frozen})</color>");
+                    else
+                    {
+                        Debug.LogError($"✗ {tier}: Помилка: {res.errorMessage}");
+                    }
                 }
-                else
-                {
-                    Debug.LogError($"✗ {tier}: Помилка: {res.errorMessage}");
-                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
             }
 
             Debug.Log($"<color=cyan>=== Результат: {successCount}/{tiers.Length} складностей успішно згенеровано! ===</color>");
@@ -264,6 +281,10 @@ namespace LegoPuzzle.Editor
                     "Пекло = щільність: менша сітка, більше блоків/стін, усі слайдери, densify центру. Порожня арена більше не пройде як «пекло».",
                     MessageType.Warning);
             }
+            string tierFeasibility = LegoLevelGenerator.GetTargetFeasibilityWarning(currentSettings);
+            if (!string.IsNullOrEmpty(tierFeasibility)
+                && currentSettings.difficultyTier != LegoLevelGenerator.DifficultyTier.Custom)
+                EditorGUILayout.HelpBox(tierFeasibility, MessageType.Warning);
 
             EditorGUILayout.EndVertical();
 
@@ -517,7 +538,10 @@ namespace LegoPuzzle.Editor
 
                 EditorGUILayout.Space(4);
                 EditorGUILayout.LabelField("Ворота виходу:", EditorStyles.boldLabel);
+                EditorGUI.BeginChangeCheck();
                 currentSettings.allowUniversalGates = EditorGUILayout.ToggleLeft("Дозволити універсальні ворота (★) [УВАГА: полегшує гру]", currentSettings.allowUniversalGates);
+                if (EditorGUI.EndChangeCheck())
+                    currentSettings.difficultyTier = LegoLevelGenerator.DifficultyTier.Custom;
 
                 EditorGUILayout.Space(4);
                 EditorGUILayout.LabelField("Дозволені форми блоків:", EditorStyles.boldLabel);
@@ -541,10 +565,13 @@ namespace LegoPuzzle.Editor
 
                 EditorGUILayout.Space(4);
                 EditorGUILayout.LabelField("Умови гри:", EditorStyles.boldLabel);
+                EditorGUI.BeginChangeCheck();
                 EditorGUILayout.BeginHorizontal();
                 currentSettings.timeLimitSeconds = EditorGUILayout.FloatField("Час (сек)", currentSettings.timeLimitSeconds);
                 currentSettings.movesLimit = EditorGUILayout.IntField("Ліміт ходів (0=off)", currentSettings.movesLimit);
                 EditorGUILayout.EndHorizontal();
+                if (EditorGUI.EndChangeCheck())
+                    currentSettings.difficultyTier = LegoLevelGenerator.DifficultyTier.Custom;
 
                 EditorGUI.BeginChangeCheck();
                 currentSettings.brutalFeel = EditorGUILayout.ToggleLeft(
@@ -557,7 +584,8 @@ namespace LegoPuzzle.Editor
 
                 EditorGUILayout.HelpBox(
                     "Власна складність збирає дошку з цих налаштувань: сітка, архетип, форми, слайдери, лід, ворота, подвійні блоки, бар'єри, mystery. " +
-                    "Поріг = 60% від слайдера ходів (мінімум 12). Блоки не стоять біля воріт свого кольору. Невідомі ❓ ховають колір і напрямок слайда. Генерація зупиняється за хвилину.",
+                    "Поріг успіху = 90% від слайдера ходів. Блоки не стоять біля воріт свого кольору. Невідомі ❓ ховають колір і напрямок слайда. " +
+                    "Ціль від 25 ходів підтискає поле автоматично; генерація може тривати до двох хвилин.",
                     MessageType.Info);
                 EditorGUI.BeginChangeCheck();
                 currentSettings.randomSeed = EditorGUILayout.IntField("Seed (вручну; 0 = щоразу новий)", currentSettings.randomSeed);
@@ -582,6 +610,40 @@ namespace LegoPuzzle.Editor
 
                 EditorGUILayout.EndVertical();
             }
+
+            EditorGUILayout.Space(8);
+
+            string generateFeasibility = LegoLevelGenerator.GetTargetFeasibilityWarning(currentSettings);
+            if (!string.IsNullOrEmpty(generateFeasibility)
+                && currentSettings.difficultyTier == LegoLevelGenerator.DifficultyTier.Custom)
+                EditorGUILayout.HelpBox(generateFeasibility, MessageType.Warning);
+
+            if (currentSettings.difficultyTier == LegoLevelGenerator.DifficultyTier.Custom
+                && currentSettings.targetMinMoves >= 25)
+            {
+                var effective = LegoLevelGenerator.GetEffectiveGenerationSettings(currentSettings);
+                EditorGUILayout.HelpBox(
+                    "Ефективні налаштування генерації до старту: " +
+                    LegoLevelGenerator.DescribeRequestedAndEffectiveSettings(currentSettings, effective) +
+                    "\nСтратегія Custom ≥25: спроба 1 зберігає вибраний архетип, далі йде явна диверсифікація щільних архетипів. Кількість блоків і вимкнені механіки не змінюються. Тимчасове Free/H/V-риштування не застосовується.",
+                    MessageType.Info);
+            }
+
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            EditorGUILayout.LabelField("Бюджет часу генерації", EditorStyles.boldLabel);
+            studioUnlimitedTime = EditorGUILayout.ToggleLeft(
+                "Без ліміту часу (зупинка лише кнопкою Cancel у прогрес-барі)",
+                studioUnlimitedTime);
+            using (new EditorGUI.DisabledScope(studioUnlimitedTime))
+            {
+                studioTimeBudgetSeconds = EditorGUILayout.Slider("Ліміт, сек", studioTimeBudgetSeconds, 30f, 300f);
+            }
+            EditorGUILayout.HelpBox(
+                studioUnlimitedTime
+                    ? "Безлімітний режим лишає прогрес-бар і Cancel. Довгий BFS усе одно може надовго зайняти Editor між оновленнями статусу."
+                    : "Після ліміту генератор повертає найкращу підтверджену дошку або чернетку, якщо ціль не набрана.",
+                MessageType.None);
+            EditorGUILayout.EndVertical();
 
             EditorGUILayout.Space(8);
 
@@ -610,8 +672,11 @@ namespace LegoPuzzle.Editor
                 if (currentResult.usedFallback)
                 {
                     EditorGUILayout.HelpBox(
-                        "⚠ Основний пошук не знайшов дошку під твої налаштування, тому взято запасний, простіший рівень. " +
-                        "Деталі причин — у Console (рядок «основний пошук — спроб …»). Натисни генерацію ще раз.",
+                        currentResult.isDraft
+                            ? "⚠ Це запасна чернетка, не успішна генерація під ціль. Основний пошук не зібрав потрібну кількість ходів. " +
+                              "Зберегти її можна лише явно кнопкою збереження чернетки."
+                            : "⚠ Основний пошук не знайшов дошку під твої налаштування, тому взято запасний, простіший рівень. " +
+                              "Деталі причин — у Console (рядок «основний пошук — спроб …»). Натисни генерацію ще раз.",
                         MessageType.Warning);
                 }
                 else if (!currentResult.success)
@@ -633,6 +698,13 @@ namespace LegoPuzzle.Editor
                     EditorGUILayout.HelpBox(
                         $"Дошка зі твоїх налаштувань. Розв'язок {gotMoves} ходів (слайдер {wantMoves}).",
                         MessageType.Info);
+                }
+
+                if (LegoLevelGenerator.HasUnreliableMoveMetric(currentResult.solverResult))
+                {
+                    EditorGUILayout.HelpBox(
+                        "BFS не завершено — метрика ходів ненадійна, покроковий розв'язок порожній або неповний. Згенеруй рівень ще раз.",
+                        MessageType.Error);
                 }
 
                 if (!string.IsNullOrEmpty(LegoLevelGenerator.LastDiagnostics))
@@ -700,6 +772,7 @@ namespace LegoPuzzle.Editor
                 int seedBackup = currentSettings.randomSeed;
                 if (!seedPinnedByUser)
                     currentSettings.randomSeed = 0;
+                float studioBudget = studioUnlimitedTime ? 0f : Mathf.Max(30f, studioTimeBudgetSeconds);
                 currentResult = LegoLevelGenerator.GenerateLevel(
                     currentSettings,
                     (progress, status) =>
@@ -709,7 +782,7 @@ namespace LegoPuzzle.Editor
                             string.IsNullOrEmpty(status) ? "Йде пошук розв'язуваного рівня…" : status,
                             progress);
                     },
-                    timeBudgetSeconds: hell ? 120f : 90f);
+                    timeBudgetSeconds: studioBudget);
                 currentSettings.randomSeed = seedBackup;
 
                 if (currentResult.success && currentResult.levelData != null)
@@ -855,13 +928,19 @@ namespace LegoPuzzle.Editor
             }
             EditorGUILayout.EndHorizontal();
 
-            showSolutionTrace = EditorGUILayout.Foldout(showSolutionTrace, $"📋 Покроковий розв'язок ({currentResult.solverResult.solutionTrace.Count} кроків)");
+            int traceCount = currentResult.solverResult.solutionTrace != null
+                ? currentResult.solverResult.solutionTrace.Count
+                : 0;
+            showSolutionTrace = EditorGUILayout.Foldout(showSolutionTrace, $"📋 Покроковий розв'язок ({traceCount} кроків)");
             if (showSolutionTrace)
             {
                 EditorGUI.indentLevel++;
-                for (int i = 0; i < currentResult.solverResult.solutionTrace.Count; i++)
+                if (currentResult.solverResult.solutionTrace != null)
                 {
-                    EditorGUILayout.LabelField($"{i + 1}. {currentResult.solverResult.solutionTrace[i]}", EditorStyles.miniLabel);
+                    for (int i = 0; i < currentResult.solverResult.solutionTrace.Count; i++)
+                    {
+                        EditorGUILayout.LabelField($"{i + 1}. {currentResult.solverResult.solutionTrace[i]}", EditorStyles.miniLabel);
+                    }
                 }
                 EditorGUI.indentLevel--;
             }
@@ -931,7 +1010,10 @@ namespace LegoPuzzle.Editor
             }
 
             GUI.backgroundColor = new Color(0.9f, 0.75f, 0.2f);
-            if (GUILayout.Button("💾 ЗБЕРЕГТИ ЯК ASSET", GUILayout.Height(32)))
+            string saveLabel = (currentResult.isDraft || currentResult.usedFallback || !currentResult.success)
+                ? "💾 ЗБЕРЕГТИ ЧЕРНЕТКУ"
+                : "💾 ЗБЕРЕГТИ ЯК ASSET";
+            if (GUILayout.Button(saveLabel, GUILayout.Height(32)))
             {
                 SaveCurrentLevelAsAsset();
             }
@@ -973,6 +1055,18 @@ namespace LegoPuzzle.Editor
         private void SaveCurrentLevelAsAsset()
         {
             if (currentResult.levelData == null) return;
+
+            if (currentResult.isDraft || currentResult.usedFallback || !currentResult.success)
+            {
+                bool saveDraft = EditorUtility.DisplayDialog(
+                    "Зберегти чернетку?",
+                    currentResult.usedFallback
+                        ? "Це запасна дошка, а не успішна генерація під ціль. Зберегти її як чернетку?"
+                        : "Ціль ходів не виконана. Зберегти поточну підтверджену дошку як чернетку?",
+                    "Зберегти чернетку",
+                    "Скасувати");
+                if (!saveDraft) return;
+            }
 
             GUI.FocusControl(null);
             int targetIndex = currentSettings.levelIndex;
@@ -1077,6 +1171,15 @@ namespace LegoPuzzle.Editor
             batchOverwrite = EditorGUILayout.ToggleLeft("⚠️ Перезаписувати існуючі файли .asset", batchOverwrite);
             batchAutoPopulateLoader = EditorGUILayout.ToggleLeft("🔄 Автоматично оновити список All Levels у LevelLoader", batchAutoPopulateLoader);
             batchSavePath = EditorGUILayout.TextField("Папка для збереження", batchSavePath);
+
+            EditorGUILayout.Space(4);
+            batchUnlimitedTime = EditorGUILayout.ToggleLeft(
+                "Без ліміту часу на рівень (Cancel у прогрес-барі лишається)",
+                batchUnlimitedTime);
+            using (new EditorGUI.DisabledScope(batchUnlimitedTime))
+            {
+                batchTimeBudgetSeconds = EditorGUILayout.Slider("Ліміт на рівень, сек", batchTimeBudgetSeconds, 30f, 300f);
+            }
 
             EditorGUILayout.Space(6);
 
@@ -1263,7 +1366,7 @@ namespace LegoPuzzle.Editor
                                 $"Level {capturedLvl:D3}: {status}",
                                 overall);
                         },
-                        timeBudgetSeconds: 0f);
+                        timeBudgetSeconds: batchUnlimitedTime ? 0f : Mathf.Max(30f, batchTimeBudgetSeconds));
 
                     if (genResult.success && genResult.levelData != null)
                     {
