@@ -707,6 +707,14 @@ namespace LegoPuzzle.Editor
                         MessageType.Error);
                 }
 
+                if (currentResult.hasMechanicWarning && currentResult.mechanicsReport != null)
+                {
+                    EditorGUILayout.HelpBox(
+                        "⚠ Частину явно запитаних опційних механік не вдалося застосувати:\n" +
+                        currentResult.mechanicsReport.FormatSummary(),
+                        MessageType.Warning);
+                }
+
                 if (!string.IsNullOrEmpty(LegoLevelGenerator.LastDiagnostics))
                     EditorGUILayout.HelpBox("Діагностика: " + LegoLevelGenerator.LastDiagnostics, MessageType.None);
 
